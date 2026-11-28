@@ -1,6 +1,7 @@
 # Advanced Usage
 
-This guide covers advanced topics for customizing and extending Aurora UIX.
+This guide covers advanced topics for customizing and extending Aurora UIX. To share resource metadata
+and layouts between modules, see [Organizing Modules](../core/organizing_modules.md).
 
 ## How Templates Work
 
@@ -424,18 +425,6 @@ auix_live_resources("/notes", NoteViews.Note)
 The built-in backends are in `lib/aurora_uix/integration/ctx/` and
 `lib/aurora_uix/integration/ash/`.
 
-## Managing Actions
-
-The content of this section has moved to its own guide:
-[Custom Actions](../customization/custom_actions.md) — action groups by layout type,
-the add/insert/replace/remove operations, action handlers, and processing order.
-
-## Creating Custom Registered Themes
-
-The content of this section has moved to its own guide:
-[Creating Custom Registered Themes](../customization/theming.md) — the layered theme
-architecture, `use Aurora.Uix.Templates.Theme`, light/dark modes, and theme registration.
-
 ## Related guides
 
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub
@@ -443,3 +432,4 @@ architecture, `use Aurora.Uix.Templates.Theme`, light/dark modes, and theme regi
 - [Creating Custom Registered Themes](../customization/theming.md) — theme authoring
 - [Overriding Components](../customization/overriding_components.md) — runtime component replacement
 - [Resource Metadata](../core/resource_metadata.md) — field configuration the templates consume
+- [Organizing Modules](../core/organizing_modules.md) — separating metadata and reusing modules

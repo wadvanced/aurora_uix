@@ -48,7 +48,7 @@ The page above embeds the index components of two resources side by side.
 | Input | Applies to | Meaning |
 |---|---|---|
 | `id` | all | Required. DOM ids, stream names, form ids and event targets derive from it |
-| `resource` | all | A resource of the LiveView that renders the component, an atom. Defaults to the resource the module was generated for; see [Naming and reusing generated modules](#naming-and-reusing-generated-modules) |
+| `resource` | all | A resource of the LiveView that renders the component, an atom. Defaults to the resource the module was generated for; see [Naming and reusing generated modules](organizing_modules.md#naming-and-reusing-generated-modules) |
 | `entity` | form, show | The record to render |
 | `entity_id` | form, show | The id of the record; the component loads it. Use it instead of `entity` |
 | `action` | form, show | `:new`, `:edit`, `:show` or `:show_edit` |
@@ -138,6 +138,9 @@ end
 `generate:` lists the modules to generate. It defaults to
 `[:index_live, :index_component, :form_component, :show_component]`.
 
+To name a generated module, or to use it from another views module or in a LiveView you write, see
+[Naming and reusing generated modules](organizing_modules.md#naming-and-reusing-generated-modules).
+
 ## One-to-many lists
 
 A one-to-many field renders an `IndexComponent` scoped to the parent record. In the generated LiveView it
@@ -146,7 +149,7 @@ has no filters, selection, sort and paging.
 
 The list takes its columns from the index layout of the resource the field shows. When two resources
 describe the schema of the children, `resource:` on the field says which one; see
-[Two resources on one schema](#two-resources-on-one-schema).
+[Two resources on one schema](organizing_modules.md#two-resources-on-one-schema).
 
 ## Design decisions
 

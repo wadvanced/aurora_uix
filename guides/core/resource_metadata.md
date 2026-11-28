@@ -468,7 +468,7 @@ These field options have their own keys on `Aurora.Uix.Field`:
   fields that the layouts of the named resource render (see
   [Preloading Associations](liveview.md#preloading-associations)). See
   [Embedded Resources](#embedded-resources) and
-  [Two resources on one schema](components.md#two-resources-on-one-schema)
+  [Two resources on one schema](organizing_modules.md#two-resources-on-one-schema)
 - `upload` - An `Aurora.Uix.Field.Upload` with the upload options described under
   "For file-upload fields" below
 - `expanded` - (`:embeds_many` only) Controls whether the embedded collection renders expanded or
@@ -621,6 +621,9 @@ end
 ```
 
 The `html_type` option overrides the automatic HTML type inference. The `renderer` option allows providing a custom function or component for rendering the field.
+
+To render a field differently in the index, form and show views, to pick a built-in renderer or to write
+one, see [Predefined Renderers](../customization/predefined_renderers.md).
 
 A renderer of the form or the show view can send an event to the component with `phx-target={@auix._myself}`; see
 [Targeting the Component](handlers.md#targeting-the-component).
@@ -945,7 +948,7 @@ Without the argument of a one-to-one relationship, opening the form raises
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub, including a [field options reference table](../customization/customization.md#6-field-and-resource-options-reference)
 - [Layout System](layouts.md) — arrange the configured fields in index, form, and show views
 - [Ash Integration](ash_integration.md) — Ash-specific metadata options and action resolution
-- [Advanced Usage](../advanced/advanced_usage.md) — separating metadata from UI modules
+- [Organizing Modules](organizing_modules.md) — separating resource metadata from UI modules
 
 
 

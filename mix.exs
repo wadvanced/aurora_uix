@@ -69,6 +69,7 @@ defmodule Aurora.Uix.MixProject do
           "guides/core/handlers.md",
           "guides/core/live_updates.md",
           "guides/core/components.md",
+          "guides/core/organizing_modules.md",
           "guides/core/ash_integration.md",
           "guides/core/internationalization.md",
           "guides/customization/customization.md",

@@ -63,7 +63,7 @@ Aurora UIX generates optimized LiveView modules and HEEx templates at compile ti
 
 ### Adapt
 
-- **Layouts** - Compose `inline`, `stacked`, `group` and `sections`, and [reuse layouts](../core/layouts.md#reusable-layouts) across modules with `include:`
+- **Layouts** - Compose `inline`, `stacked`, `group` and `sections`, and [reuse layouts](../core/organizing_modules.md#reusable-layouts) across modules with `include:`
 - **Responsive cards** - Small screens show [one card per record](../core/layouts.md#index-cards); a layout can design the card and show it at every width
 - **Themes** - White Charcoal, Vitreous Marble and Blue Graphite, in light and dark, or [your own](../customization/theming.md); see the [theme gallery](theme_gallery.md)
 - **Actions** - [Add, replace or remove buttons](../customization/custom_actions.md), change their icons, and run [bulk actions](../customization/custom_actions.md#bulk-actions-on-selected-rows) on selected rows
@@ -247,6 +247,7 @@ Ready to build your first Aurora UIX interface? Follow these steps:
 2. **[Resource Metadata Guide](../core/resource_metadata.md)** - Learn how to configure resources
 3. **[Layout System Guide](../core/layouts.md)** - Get to know the layout DSL
 4. **[Reusable Components Guide](../core/components.md)** - Embed the generated views in your own LiveViews
+5. **[Organizing Modules Guide](../core/organizing_modules.md)** - Share metadata and layouts, and reuse generated modules
 
 ### Customization & Extension
 
@@ -255,7 +256,7 @@ it catalogs every customization mechanism (styling, theming, component overrides
 actions, renderers, behavior hooks) with deep links:
 
 - **[Customizing & Extending Aurora UIX](../customization/customization.md)** — start here
-- **[Advanced Usage Guide](../advanced/advanced_usage.md)** — templates, metadata separation and custom backends
+- **[Advanced Usage Guide](../advanced/advanced_usage.md)** — templates and custom backends
 - **[Handlers and Events](../core/handlers.md)** — behavior hooks and event handling
 
 ### Troubleshooting
