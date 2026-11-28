@@ -34,6 +34,42 @@ set `index_renderer:` too (e.g. `renderer: :badge, index_renderer: :badge`).
 When no slot names a renderer, the field's `html_type` is looked up in the HTML-type tables —
 see [Renderers by HTML type](#renderers-by-html-type).
 
+### Per-layout renderers
+
+`renderer` applies to the **form (edit)** and **show** layouts. To render a field differently
+depending on the layout, use the per-layout renderer options — each is a 1-arity function (or
+component) that receives the render assigns and returns a `Phoenix.LiveView.Rendered.t()`:
+
+```elixir
+auix_resource_metadata :product do
+  context MyApp.Inventory
+  schema MyApp.Inventory.Product
+  field :status,
+    index_renderer: &MyAppWeb.Helpers.status_badge/1,
+    edit_renderer: &MyAppWeb.Helpers.status_select/1,
+    show_renderer: &MyAppWeb.Helpers.status_label/1
+end
+```
+
+Precedence:
+
+- **index** layout — uses `index_renderer` if set, otherwise the default rendering. The index
+  layout never falls back to `renderer`.
+- **form (edit)** layout — uses `edit_renderer` if set, otherwise `renderer`, otherwise the
+  default rendering.
+- **show** layout — uses `show_renderer` if set, otherwise `renderer`, otherwise the default
+  rendering.
+
+The render assigns available to a renderer include `@field` (the `Aurora.Uix.Field` struct) and
+`@auix` (the render context, e.g. `@auix.entity` in show/index and `@auix.form` in the form
+layout); index renderers also receive the row `@entity`.
+
+A renderer set here applies wherever its layout renders the field. To override rendering for a
+single layout at the layout-definition site instead, use
+[field-level options in the layout DSL](layouts.md#field-level-options). For the full catalog of
+rendering customization points, see
+[Customizing & Extending Aurora UIX](../customization/customization.md#3-custom-field-rendering).
+
 ## Built-in catalog
 
 A renderer defines a `render/1` clause only for the layout types it specialises. For a
