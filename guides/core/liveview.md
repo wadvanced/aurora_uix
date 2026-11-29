@@ -103,19 +103,9 @@ instead (see [Publishing from host code](live_updates.md#publishing-from-host-co
 
 ## Filtering and Sorting
 
-Aurora UIX supports sorting via configuration in both resource metadata and layout DSL. Sorting is applied automatically and can be customized per view.
-
-<div align="center">
-    <img src="./images/features/index_in_use-desktop.png" width="600" alt="Product list with the filter bar open, the Name column sorted, two rows selected with a delete selected button, and the page bar under the rows"/>
-</div>
-
-Set the order on the resource, on the `index_columns` layout, or both, with `order_by:`; the
-layout's value wins. The database query applies it until the user sorts: a click on a sortable
-column header (a second click reverses the direction, a third restores the backend order), or, in the
-mobile card view, the sort control. A column opts out with the field option `sortable?: false`; the
-layout option `sort_disabled?: true` turns user sorting off for the whole index. The values of
-`order_by` and `where` are listed in
-[Index Query Options](resource_metadata.md#index-query-options).
+The list is filtered and sorted without code of yours. Set its first order and its filter with
+`order_by` and `where`, on the resource or on the `index_columns` layout; see
+[Sorting](layouts.md#sorting) and [Index Query Options](resource_metadata.md#index-query-options).
 
 ### Scoping the Index Query at Runtime
 

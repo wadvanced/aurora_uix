@@ -243,6 +243,8 @@ breaking changes: see the What's New guide for the upgrade checklist.
   guides.
 - **Theme Gallery** guide: the product list and edit form in each built-in theme.
 - **Handlers and Events** and **Live Updates** guides, split from LiveView Integration.
+- **Organizing Modules** guide: separating resource metadata, reusable layouts and reusing generated
+  modules.
 - Guides, README and module documentation brought up to date with the codebase.
 
 ### Build

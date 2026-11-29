@@ -51,7 +51,7 @@ Aurora UIX is a metadata-driven UI framework for Elixir's Phoenix LiveView that 
 
 ### Adapt
 
-- **Layouts** - Compose `inline`, `stacked`, `group` and `sections`, and [reuse layouts](./guides/core/layouts.md#reusable-layouts) across modules with `include:`
+- **Layouts** - Compose `inline`, `stacked`, `group` and `sections`, and [reuse layouts](./guides/core/organizing_modules.md#reusable-layouts) across modules with `include:`
 - **Responsive cards** - Small screens show [one card per record](./guides/core/layouts.md#index-cards); a layout can design the card and show it at every width
 - **Themes** - White Charcoal, Vitreous Marble and Blue Graphite, in light and dark, or [your own](./guides/customization/theming.md); see the [theme gallery](./guides/overview/theme_gallery.md)
 - **Actions** - [Add, replace or remove buttons](./guides/customization/custom_actions.md), change their icons, and run [bulk actions](./guides/customization/custom_actions.md#bulk-actions-on-selected-rows) on selected rows
@@ -176,6 +176,7 @@ Complete documentation is available in the [guides](./guides/overview/overview.m
 - **[Resource Metadata](./guides/core/resource_metadata.md)** — Field configuration and validation
 - **[Layout System](./guides/core/layouts.md)** — Layout DSL and composition
 - **[Reusable Components](./guides/core/components.md)** — Embed the index, form and show components in your own LiveViews
+- **[Organizing Modules](./guides/core/organizing_modules.md)** — Share metadata and layouts, and reuse generated modules
 - **[LiveView Integration](./guides/core/liveview.md)** — Generated modules, streams and navigation
 - **[Handlers and Events](./guides/core/handlers.md)** — Event handling and business logic
 - **[Live Updates](./guides/core/live_updates.md)** — Lists that refresh when data changes
@@ -183,7 +184,7 @@ Complete documentation is available in the [guides](./guides/overview/overview.m
 - **[Styling](./guides/customization/styling.md)** — Host styling with `--auix-*` variable overrides and the cascade-layer model
 - **[Internationalization](./guides/core/internationalization.md)** — Configuring the Gettext backend, automatic POT generation, and translation workflow
 - **[CSS Bridges](./guides/customization/writing_a_style_bridge.md)** — Mapping host design-system tokens onto `--auix-*` variables
-- **[Advanced Usage](./guides/advanced/advanced_usage.md)** — Templates, metadata separation and custom backends
+- **[Advanced Usage](./guides/advanced/advanced_usage.md)** — Templates and custom backends
 - **[Troubleshooting](./guides/advanced/troubleshooting.md)** — Common issues and solutions
 
 ---

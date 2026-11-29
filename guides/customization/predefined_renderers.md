@@ -18,9 +18,23 @@ end
 
 ## How a renderer is chosen
 
-A renderer is one arity-1 `render/1` function that reads `@auix.layout_type`
-(`:index`, `:show` or `:form`) and pattern-matches to decide what to draw.
-`Aurora.Uix.Renderers.resolve/3` picks which one to call, per layout type:
+A field has one renderer slot for every layout and one for each of them. Each slot takes a predefined
+renderer atom, or an arity-1 function or component that receives the render assigns and returns a
+`Phoenix.LiveView.Rendered.t()`:
+
+```elixir
+auix_resource_metadata :product do
+  context Inventory
+  schema Product
+
+  field :status,
+    index_renderer: &MyAppWeb.Helpers.status_badge/1,
+    edit_renderer: &MyAppWeb.Helpers.status_select/1,
+    show_renderer: &MyAppWeb.Helpers.status_label/1
+end
+```
+
+`Aurora.Uix.Renderers.resolve/3` picks one, per layout type:
 
 | Layout | Slot precedence |
 |--------|-----------------|
@@ -30,6 +44,18 @@ A renderer is one arity-1 `render/1` function that reads `@auix.layout_type`
 
 So `renderer:` covers **show and form**; to render a widget in the **index** as well,
 set `index_renderer:` too (e.g. `renderer: :badge, index_renderer: :badge`).
+
+The render assigns include `@field` (the `Aurora.Uix.Field` struct) and `@auix` (the render context,
+such as `@auix.entity` in show and index, and `@auix.form` in the form layout); index renderers also
+receive the row `@entity`.
+
+A renderer can read `@auix.layout_type` (`:index`, `:show` or `:form`) and pattern-match on it to decide
+what to draw. A renderer of the form or the show view can send an event to the component; see
+[Targeting the Component](../core/handlers.md#targeting-the-component).
+
+A slot of the resource metadata applies wherever its layout renders the field. To override the rendering
+in one layout declaration, use
+[field-level options in the layout DSL](../core/layouts.md#field-level-options).
 
 When no slot names a renderer, the field's `html_type` is looked up in the HTML-type tables —
 see [Renderers by HTML type](#renderers-by-html-type).
@@ -139,6 +165,16 @@ end
 
 A layout type the renderer neither handles nor delegates simply crashes — a misplaced
 renderer is a bug, surfaced loudly.
+
+> #### Copyable inputs in custom renderers {: .warning}
+> A custom `renderer:` function bypasses Aurora UIX's automatic field-id wiring. If your
+> renderer uses `<.input copyable>`, two things are required:
+>
+> 1. Render through Aurora UIX core components (or `use Aurora.Uix.CoreComponentsImporter`)
+>    so the `AuixCopyToClipboard` JS hook and markup are present.
+> 2. Pass a valid, non-empty `id` to the input — without it the copy button silently does
+>    nothing. A `Logger.warning` is logged at render time when `:copyable_show_warnings?`
+>    is enabled (the default). See `Aurora.Uix.Templates.Basic.CoreComponents.input/1`.
 
 ## Registering your own renderers
 

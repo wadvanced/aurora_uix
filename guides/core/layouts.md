@@ -325,10 +325,20 @@ index_columns :product, [:reference, :name, :list_price],
 - `:new_action_label` — Label for the "new" action button (default: `"New {name}"`)
 - `:action_icons` — The icons of the default actions, by action name, such as `[default_new: "hero-sparkles"]`. Below the 640px breakpoint a default action button shows only its icon (see [Custom Actions › Action Icons](../customization/custom_actions.md#action-icons))
 - `:preload` — Associations the list loads besides the ones the layout renders, such as `[:category, posts: :author]`. It replaces the resource's `preload` for this layout (see [Index Query Options](resource_metadata.md#index-query-options))
-- `:order_by` — Initial sort order; uses `Aurora.Ctx.QueryBuilder` syntax on both backends. Clicking a sortable column header replaces it until the page is reloaded
+- `:order_by` — Initial sort order; uses `Aurora.Ctx.QueryBuilder` syntax on both backends. Clicking a sortable column header replaces it until the page is reloaded (see [Sorting](#sorting))
 - `:where` — Query filter; uses `Aurora.Ctx.QueryBuilder` syntax. Conditions submitted from the filter bar are added to it; they never replace it. An OR condition goes inside `:where` as a `dynamic/2` expression on Ecto resources; on Ash resources, filter in a custom read action (see [Custom Actions](ash_integration.md#custom-actions)). `:or_where` and `:select` are not index options
 - `:infinite_scroll_items_load`, `:pages_bar_range_offset` — see [Pagination and Infinite Scroll](#pagination-and-infinite-scroll)
 - `:get_streams`, `:row_id` — see [Stream Functions](#stream-functions)
+
+<a id="sorting"></a>
+
+#### Sorting
+
+Set the order on the resource, on the `index_columns` layout, or both, with `order_by:`; the
+layout's value wins. The database query applies it until the user sorts: a click on a sortable
+column header (a second click reverses the direction, a third restores the backend order), or, in the
+mobile card view, the sort control. A column opts out with the field option `sortable?: false`; the
+layout option `sort_disabled?: true` turns user sorting off for the whole index.
 
 <a id="pagination-and-infinite-scroll"></a>
 
@@ -675,17 +685,8 @@ For complete field attributes reference, see the `Aurora.Uix.Field` module docum
 
 ## Actions: Customizing Buttons and Links
 
-Aurora UIX provides an action system for the buttons and links rendered in headers, footers, rows
-and selection bars. A layout changes them with options such as `add_row_action`,
-`replace_header_action` and `remove_row_action`:
-
-```elixir
-index_columns :product, [:reference, :name], remove_row_action: :default_row_show
-```
-
-The [Custom Actions](../customization/custom_actions.md) guide holds the full reference: action
-groups per layout type, the `add_`/`insert_`/`replace_`/`remove_` operations, the default action
-names, the action function signature and the assigns available inside an action.
+A layout adds, replaces and removes the buttons and links of its views with options such as
+`remove_row_action`; see [Custom Actions](../customization/custom_actions.md).
 
 ## Advanced Patterns
 
@@ -786,55 +787,11 @@ edit_layout :product do
 end
 ```
 
-### Reusable Layouts
-
-Declare layouts in their own module with `auix_create_layout`, and bring them into any module
-that generates a UI with `auix_create_ui include:`:
-
-```elixir
-defmodule MyAppWeb.ProductLayouts do
-  use Aurora.Uix
-
-  auix_create_layout do
-    edit_layout :product do
-      inline [:reference, :name]
-    end
-  end
-end
-
-defmodule MyAppWeb.ProductViews do
-  use Aurora.Uix
-
-  auix_resource_metadata :product, context: MyApp.Inventory, schema: MyApp.Product
-
-  auix_create_ui include: MyAppWeb.ProductLayouts do
-    show_layout :product do
-      inline [:name]
-    end
-  end
-end
-```
-
-`include` takes one module or a list. Each module returns its layouts from `auix_layouts/0`, so a
-module with `auix_create_ui` can be included too. For one resource and layout type, the module's
-own layout replaces an included one, and a later included module replaces an earlier one.
-Included layouts are checked against the including module's resources, and the including module
-recompiles when an included module changes.
-
-## Best Practices
-
-1. **Keep layouts readable** — Avoid deeply nested structures; prefer multiple groups over excessive nesting
-2. **Use meaningful group titles** — Titles help users understand field organization
-3. **Group related fields** — Use `group` or `sections` to organize logically related fields
-4. **Test responsiveness** — Layouts adjust for mobile/tablet; test on multiple screen sizes
-5. **Leverage sections for long forms** — Use tabs to avoid overwhelming users with too many fields at once
-6. **Keep field order consistent** — Match order between index, edit, and show layouts when possible
-7. **Use field options judiciously** — Overriding too many field options makes maintenance harder; prefer metadata-level configuration
-
 ## Related guides
 
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub
 - [Resource Metadata](./resource_metadata.md) — field configuration options
+- [Organizing Modules](organizing_modules.md#reusable-layouts) — share layouts between modules
 - [Custom Actions](../customization/custom_actions.md) — the full action system reference
 - [Handlers and Events](./handlers.md) — handle custom events in your layouts
 - [Styling Aurora UIX in a Host Application](../customization/styling.md) — styling generated layouts

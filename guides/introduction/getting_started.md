@@ -356,7 +356,7 @@ Ash policies.
 #### A Renamed LiveView
 
 A LiveView renamed with an `index_live` line (see
-[Naming and reusing generated modules](../core/components.md#naming-and-reusing-generated-modules))
+[Naming and reusing generated modules](../core/organizing_modules.md#naming-and-reusing-generated-modules))
 is routed with `index_live:`:
 
 ```elixir
@@ -395,6 +395,7 @@ session that made a change refreshes. See
 | Configure fields, validation and associations | [Resource Metadata](../core/resource_metadata.md) |
 | Arrange the list, the form and the show view | [Layouts](../core/layouts.md) |
 | Run your own logic when the views load, save or receive events | [Handlers and Events](../core/handlers.md#handler-hooks) |
+| Share metadata and layouts between modules | [Organizing Modules](../core/organizing_modules.md) |
 | Make the UI look and behave like your application | [Customizing & Extending](../customization/customization.md) |
 | Use Ash resources, actors and policies | [Ash Integration](../core/ash_integration.md) |
 | Write your own templates or data source | [Advanced Usage](../advanced/advanced_usage.md) |
