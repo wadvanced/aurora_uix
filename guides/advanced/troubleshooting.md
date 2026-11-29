@@ -50,6 +50,23 @@ file you already have.
 **Solution:** In that file, set `--auix-color-info-text: var(--color-info-content);`. If you have not
 edited the file, `mix auix.gen.stylesheet --force` replaces it with the current one.
 
+## Buttons Unreadable in Dark Mode
+
+**Symptoms:** With the daisyUI bridge imported, primary buttons such as "Save" are white blocks
+with no readable text in dark mode.
+
+**Cause:** `auix-bridge-daisyui.css` takes the button text colour from daisyUI, but not the button
+background.
+
+**Solution:** In `assets/css/app.css`, give the button daisyUI's primary colour, between the bridge
+and the rules. It applies to light mode too:
+
+```css
+@import "./auix-bridge-daisyui.css";
+:root { --auix-color-button-bg: var(--color-primary); }
+@import "./auix-rules.css";
+```
+
 ## Icons Not Displaying
 
 **Symptoms:** Icons appear as blank spaces or missing symbols.
@@ -62,37 +79,6 @@ edited the file, `mix auix.gen.stylesheet --force` replaces it with the current 
   does not have it: add the `heroicons` dependency, as in
   [Icons Configuration](../introduction/getting_started.md#icons-configuration)
 - Check the browser DevTools (Inspect Element) to see if the icon element has the correct CSS class applied
-
-## UI Components Not Rendering
-
-**Symptoms:** Pages show blank or malformed UI elements.
-
-**Solutions:**
-- Verify you've defined resource metadata with `auix_resource_metadata` macro
-- Ensure the layout DSL in `auix_create_ui` includes the fields you want to display
-- Check for errors in the browser console (F12 / DevTools)
-- Verify LiveView is properly connected (check for `PhxLiveSocket` connection in console)
-
-## Compilation Errors
-
-**Symptoms:** `mix compile` fails with module or macro errors.
-
-**Solutions:**
-- Ensure all dependencies are installed: `mix deps.get`
-- Check that your resource and layout macros follow the correct syntax
-- Verify all schema modules are correctly imported in your metadata module
-- Clear build artifacts and recompile: `mix clean && mix compile`
-
-## LiveView Connection Issues
-
-**Symptoms:** UI updates don't work, no response to form submissions.
-
-**Solutions:**
-- Verify your router includes the
-  [routes of the views](../introduction/getting_started.md#3-add-routes-to-router)
-- Check that Phoenix LiveView is properly installed and configured
-- Open browser DevTools to see if there are WebSocket connection errors
-- Ensure the `/live` endpoint is accessible (check router configuration)
 
 ## Incorrect LiveView Routes
 
@@ -126,16 +112,6 @@ selects the view.
 
    Each one names the `Index` module and an action, such as
    `GET  /products   MyAppWeb.ProductViews.Product.Index :index`.
-
-## Database Issues
-
-**Symptoms:** Errors loading or saving data, missing table errors.
-
-**Solutions:**
-- Verify PostgreSQL (or your database) is running
-- Check that the correct database is configured in your `config/`
-- Run pending migrations: `mix ecto.migrate`
-- Verify your schema module matches the actual database table structure
 
 ## Embedded and Associated Resources Metadata
 
@@ -211,17 +187,6 @@ refusal into an empty result; writes cannot.
 the assign is on the socket before the view mounts. A user whose policies forbid deleting should not
 be offered the action; see
 [Custom Actions](../customization/custom_actions.md) to remove it.
-
-## Performance Issues
-
-**Symptoms:** Slow page loads or unresponsive UI.
-
-**Solutions:**
-- Check for N+1 query problems in your context functions
-- Use Phoenix DevTools or `:observer` to identify bottlenecks
-- Verify preloads are configured for associations in your queries
-- Consider pagination for large data lists
-
 
 ## Still Stuck?
 

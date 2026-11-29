@@ -253,7 +253,7 @@ defmodule MyAppWeb.ProductViews do
     schema Product
     field :name, placeholder: "Product name", length: 40, required: true
     field :description, length: 255
-    field :price, precision: 12, scale: 2, readonly: true
+    field :price, precision: 12, scale: 2
   end
 end
 ```
@@ -278,6 +278,7 @@ and form views. You can use the defaults or customize the layout:
 ```elixir
   auix_create_ui do
     index_columns :product, [:name, :price]
+
     edit_layout :product do
       inline [:name, :price, :description]
     end

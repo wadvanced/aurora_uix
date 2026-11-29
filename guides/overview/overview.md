@@ -140,36 +140,6 @@ end
 - ✅ Automatic validation and error handling
 - ✅ Real-time updates via LiveView
 
-## Reusable Components
-
-`auix_create_ui` generates an `IndexComponent`, a `FormComponent` and a `ShowComponent` for each
-resource, next to the `Index` LiveView. Use them to add Aurora UIX to one screen of an existing
-application, or to combine several lists and forms on a page of your own:
-
-```elixir
-defmodule MyAppWeb.DashboardLive do
-  use MyAppWeb, :live_view
-
-  on_mount Aurora.Uix.Live.ComponentHooks
-
-  def render(assigns) do
-    ~H"""
-    <.live_component
-      module={MyAppWeb.InventoryViews.Product.IndexComponent}
-      id="low-stock"
-      where={[{:quantity_at_hand, :lt, 10}]}
-    />
-    """
-  end
-
-  # A component never navigates: it tells its parent what the user asked for.
-  def handle_info({Aurora.Uix, _component_id, _intent}, socket), do: {:noreply, socket}
-end
-```
-
-The [Reusable Components](../core/components.md) guide describes the inputs, the messages and how
-to handle them.
-
 ## Generated UI Examples
 
 Aurora UIX generates complete, responsive CRUD interfaces. Here are examples of automatically generated interfaces:
