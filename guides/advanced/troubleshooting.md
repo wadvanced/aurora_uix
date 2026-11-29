@@ -50,6 +50,23 @@ file you already have.
 **Solution:** In that file, set `--auix-color-info-text: var(--color-info-content);`. If you have not
 edited the file, `mix auix.gen.stylesheet --force` replaces it with the current one.
 
+## Buttons Unreadable in Dark Mode
+
+**Symptoms:** With the daisyUI bridge imported, primary buttons such as "Save" are white blocks
+with no readable text in dark mode.
+
+**Cause:** `auix-bridge-daisyui.css` takes the button text colour from daisyUI, but not the button
+background.
+
+**Solution:** In `assets/css/app.css`, give the button daisyUI's primary colour, between the bridge
+and the rules. It applies to light mode too:
+
+```css
+@import "./auix-bridge-daisyui.css";
+:root { --auix-color-button-bg: var(--color-primary); }
+@import "./auix-rules.css";
+```
+
 ## Icons Not Displaying
 
 **Symptoms:** Icons appear as blank spaces or missing symbols.
