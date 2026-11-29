@@ -10,7 +10,7 @@ The layout system gives you full control over UI structure. By default, Aurora U
 
 Each layout type determines how your resource's fields are presented:
 
-- **`index_columns`** — Selects which fields appear in the list (table) view and their order. Takes a list of field names, and a `do` block with a `card` that lays out the card view (see [Index Cards](#index-cards)).
+- **`index_columns`** — Selects which fields appear in the list (table) view and their order. Takes a list of field names, and a `do` block with a `card` that lays out the card view (see [Index Cards](#index-cards)). The table has no column for an association field: such a name is left out.
 - **`edit_layout`** — Controls how fields are arranged when creating or editing a resource. Renders input fields with metadata options like `placeholder` and `required`.
 - **`show_layout`** — Specifies read-only detail view layout using the same resource metadata but rendered as static values.
 
