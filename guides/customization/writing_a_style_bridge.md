@@ -97,6 +97,10 @@ No mix task is needed. Drop the file anywhere that your bundler (esbuild) can re
 - **Minified builds merge same-layer rules.** Lightning CSS (the minifier behind Tailwind v4's `--minify`) merges `:root, :host` rules that share a layer — such as the bridge and `auix-custom.css`, which both sit in `auix.bridge` — into a single rule, deduplicating same-named custom properties and keeping the **last** declaration. The result is cascade-equivalent, but it makes import order load-bearing in release builds: keep override files imported *after* the bridge, as shown above.
 - **Bridge only what differs.** Fewer overrides mean less to maintain when either side updates its token names.
 - **Use `var(…, fallback)`.** If a host token might not always be defined, provide a sensible fallback: `var(--ds-radius-md, 0.5rem)`.
+- **Check text on accents.** `--auix-color-text-on-accent` is drawn on the theme's accent
+  backgrounds, which are light in dark mode. Map it only where your text colour contrasts with
+  them, or map `--auix-color-bg-default--reverted` and `--auix-color-bg-hover--reverted` along
+  with it.
 - **Check dark mode.** If your design system uses attribute or class selectors for dark mode (e.g., `[data-theme="dark"]`, `.dark`), scope your dark overrides the same way your design system does inside the `@layer auix.bridge` block.
 - **Keep the file in version control.** The bridge is part of your application's styling, not a generated artefact.
 

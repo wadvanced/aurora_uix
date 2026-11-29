@@ -79,6 +79,10 @@ defmodule Aurora.Uix.Test.Cases.ThemeTest do
     end
 
     refute bridged.("auix-color-info-text") == bridged.("auix-color-bg-info")
+
+    # In dark mode the accents are light, so their text leaves daisyUI's light primary content.
+    assert length(Regex.scan(~r/var\(--dark--auix-color-text-on-accent,/, contents)) == 2
+    assert variables =~ "--dark--auix-color-text-on-accent:"
   end
 
   test "every variable a rule uses is declared" do

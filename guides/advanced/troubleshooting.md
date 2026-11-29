@@ -52,19 +52,26 @@ edited the file, `mix auix.gen.stylesheet --force` replaces it with the current 
 
 ## Buttons Unreadable in Dark Mode
 
-**Symptoms:** With the daisyUI bridge imported, primary buttons such as "Save" are white blocks
+**Symptoms:** With the daisyUI bridge imported, primary buttons such as "Save" are light blocks
 with no readable text in dark mode.
 
-**Cause:** `auix-bridge-daisyui.css` takes the button text colour from daisyUI, but not the button
-background.
+**Cause:** Your `assets/css/auix-bridge-daisyui.css` was copied by Aurora UIX 0.2.0 or earlier, and
+puts daisyUI's light text on the theme's light button. `mix auix.gen.stylesheet` keeps a bridge
+file you already have.
 
-**Solution:** In `assets/css/app.css`, give the button daisyUI's primary colour, between the bridge
-and the rules. It applies to light mode too:
+**Solution:** If you have not edited the file, `mix auix.gen.stylesheet --force` replaces it with
+the current one. Otherwise add this inside its `@layer auix.bridge` block:
 
 ```css
-@import "./auix-bridge-daisyui.css";
-:root { --auix-color-button-bg: var(--color-primary); }
-@import "./auix-rules.css";
+:root[data-theme="dark"], :host[data-theme="dark"] {
+  --auix-color-text-on-accent: var(--dark--auix-color-text-on-accent, var(--color-primary-content));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]), :host:not([data-theme="light"]) {
+    --auix-color-text-on-accent: var(--dark--auix-color-text-on-accent, var(--color-primary-content));
+  }
+}
 ```
 
 ## Icons Not Displaying
