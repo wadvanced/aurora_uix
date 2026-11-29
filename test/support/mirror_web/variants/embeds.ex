@@ -30,7 +30,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Embeds do
       mirror_resource(:product)
 
       auix_create_ui do
-        index_columns(:product, [:reference, :name, :packaging, :contacts])
+        index_columns(:product, [:reference, :name])
 
         edit_layout :product, new_title: "Embeds" do
           stacked do

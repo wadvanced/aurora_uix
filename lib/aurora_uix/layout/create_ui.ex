@@ -119,6 +119,7 @@ defmodule Aurora.Uix.Layout.CreateUI do
   - A resource on an embedded-only schema generates no modules, whatever its name; neither does
     a resource the library creates for an embedded field.
   - Two modules that import from each other do not compile.
+  - An association or embed in `index_columns` does not compile: the index table cannot show it.
   """
 
   use Spark.Dsl.Extension,
@@ -143,6 +144,15 @@ defmodule Aurora.Uix.Layout.CreateUI do
   @type kind() :: :index_live | :index_component | :form_component | :show_component
 
   @component_kinds [index: :index_component, form: :form_component, show: :show_component]
+
+  @nested_types [
+    :one_to_many_association,
+    :many_to_one_association,
+    :one_to_one_association,
+    :many_to_many_association,
+    :embeds_one,
+    :embeds_many
+  ]
 
   @collision_hint "set module_name: on the layout of one of them, reuse a module with use:, or rename a live view with an index_live line"
 
@@ -372,7 +382,8 @@ defmodule Aurora.Uix.Layout.CreateUI do
   end
 
   @doc """
-  Checks that every layout names a declared resource and fields that resource has.
+  Checks that every layout names a declared resource and fields that resource has, and that no
+  index column is an association or embed.
 
   ## Parameters
   - `layouts` ([Node.layout()]) - The layouts.
@@ -394,6 +405,7 @@ defmodule Aurora.Uix.Layout.CreateUI do
 
         resource ->
           :ok = validate_fields(layout, resource, module)
+          :ok = validate_index_columns(layout, resource, module)
           validate_action_icons(layout, resource, module)
       end
     end)
@@ -561,6 +573,31 @@ defmodule Aurora.Uix.Layout.CreateUI do
             "unknown fields #{inspect(Enum.map(unknown, & &1.key))} for resource #{inspect(resource.name)}"
     end
   end
+
+  # The index table and its cards render no association or embed, so such a column would vanish.
+  @spec validate_index_columns(Node.layout(), Resource.t(), module()) :: :ok
+  defp validate_index_columns(%Node.Index{} = layout, resource, module) do
+    nested =
+      layout
+      |> Node.fields()
+      |> Enum.map(& &1.key)
+      |> Enum.uniq()
+      |> Enum.filter(&(Map.fetch!(resource.fields, &1).type in @nested_types))
+
+    case nested do
+      [] ->
+        :ok
+
+      nested ->
+        raise DslError,
+          module: module,
+          path: [:auix_create_ui, :index, layout.resource],
+          message:
+            "index columns #{inspect(nested)} are associations or embeds; the index table cannot show them"
+    end
+  end
+
+  defp validate_index_columns(_layout, _resource, _module), do: :ok
 
   # A field's `action_icons:` keys are the default actions of its own type, which the layout DSL
   # does not know when it reads the field.

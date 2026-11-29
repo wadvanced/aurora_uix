@@ -119,7 +119,7 @@ defmodule Aurora.UixWeb.Test.Generation.NestedPreload do
   end
 
   auix_create_ui do
-    index_columns(:product, [:reference, :product_location])
+    index_columns(:product, [:reference])
 
     edit_layout :product do
       stacked([:reference, :product_location])
@@ -537,6 +537,14 @@ defmodule Aurora.Uix.Test.Cases.GenerationTest do
           end
         end
        """, ~r/unknown fields \[:nmae\] for resource :product/},
+      {"an association or embed index column fails compilation",
+       """
+        auix_create_ui do
+          index_columns :product, [:reference, :product_location, :product_transactions,
+                                   :suppliers, :name, :packaging, :contacts]
+        end
+       """,
+       ~r/index columns \[:product_location, :product_transactions, :suppliers, :packaging, :contacts\] are associations or embeds/},
       {"a section outside sections fails compilation",
        """
         auix_create_ui do

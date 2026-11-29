@@ -42,11 +42,11 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.IndexCards do
           end
         end
 
-        index_columns :product_transaction, [:type, :quantity, :cost, :product] do
+        index_columns :product_transaction, [:type, :quantity, :cost] do
           card title: &IndexCards.card_title/1,
                subtitle: "Transaction",
                show_on: :all do
-            inline([:quantity, :product])
+            inline([:quantity])
           end
         end
       end

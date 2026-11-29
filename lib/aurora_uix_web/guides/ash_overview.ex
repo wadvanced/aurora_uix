@@ -70,7 +70,7 @@ defmodule Aurora.UixWeb.Guides.AshOverview do
       end
     end
 
-    index_columns(:post, [:title, :author, :status, :labels])
+    index_columns(:post, [:title, :status, :labels])
 
     show_layout :post do
       stacked([:status, :title, :author, :comment, :summary])

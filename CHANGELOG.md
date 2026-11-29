@@ -92,6 +92,9 @@ breaking changes: see the What's New guide for the upgrade checklist.
 
 ### Fixed
 
+- **Association and embed index columns**: `index_columns` accepted an association or embed field
+  and then showed no column for it, with no error. Naming one now fails compilation, listing the
+  fields the index table cannot show.
 - **Record navigator with unsaved changes**: in an edit form, the record navigator's previous and
   next arrows moved to the other record and dropped the typed changes without asking. With the
   unsaved-changes guard on, the arrows now open the discard-changes dialog first, as closing the
