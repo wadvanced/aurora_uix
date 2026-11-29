@@ -34,6 +34,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   alias Aurora.Uix.Event
   alias Aurora.Uix.Events
   alias Aurora.Uix.Filter
+  alias Aurora.Uix.Integration.Connector
   alias Aurora.Uix.Layout.Helpers, as: LayoutHelpers
   alias Aurora.Uix.Layout.Options, as: LayoutOptions
   alias Aurora.Uix.Selection
@@ -307,25 +308,33 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   `{:noreply, Socket.t()}` - Updated socket after event handling.
   """
   @spec auix_handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+  # A one-to-many child is deleted through `auix_delete_child` below. A legacy `"delete"` that still
+  # carries `get_function`/`delete_function` is ignored: those references are never read from the
+  # client, and the event must not fall through to the row-delete clause and remove a record by id.
+  def auix_handle_event("delete", %{"get_function" => _}, socket), do: {:noreply, socket}
+  def auix_handle_event("delete", %{"delete_function" => _}, socket), do: {:noreply, socket}
+
+  # Deletes a child of the one-to-many list open in the form. The child resource and its CRUD
+  # functions are resolved from the server's own configuration, never from the client, and the
+  # record is deleted only when it belongs to the parent currently being edited.
   def auix_handle_event(
-        "delete",
-        %{
-          "id" => id,
-          "get_function" => get_function_string,
-          "delete_function" => delete_function_string
-        },
-        socket
-      ) do
-    {get_function, _} = Code.eval_string(get_function_string)
-    {delete_function, _} = Code.eval_string(delete_function_string)
-
-    get_opts = backend_socket_opts(socket, get_function)
-    delete_opts = backend_socket_opts(socket, delete_function)
-
+        "auix_delete_child",
+        %{"id" => id, "association" => association},
+        %{assigns: %{live_action: action, auix: %{entity: parent} = auix}} = socket
+      )
+      when action in [:edit, :show_edit] and parent != nil and is_binary(association) do
     socket =
-      with %{} = entity <- apply_get_function(get_function, id, get_opts),
-           {:ok, _changeset} <- apply_delete_function(delete_function, entity, delete_opts) do
-        publish_child_deleted(entity)
+      with %{data: %{resource: child_resource, related_key: related_key, owner_key: owner_key}} <-
+             find_one_to_many_field(auix, association),
+           owner_value when owner_value != nil <- Map.get(parent, owner_key),
+           %{get_function: %Connector{} = get_fun, delete_function: %Connector{} = delete_fun} <-
+             child_parsed_opts(auix, child_resource),
+           get_opts = backend_socket_opts(socket, get_fun),
+           %{} = child <- apply_get_function(get_fun, id, get_opts),
+           true <- Map.get(child, related_key) == owner_value,
+           delete_opts = backend_socket_opts(socket, delete_fun),
+           {:ok, _deleted} <- apply_delete_function(delete_fun, child, delete_opts) do
+        publish_child_deleted(child)
 
         socket
         |> put_flash(:info, dt("Item deleted successfully"))
@@ -336,6 +345,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
     {:noreply, socket}
   end
+
+  def auix_handle_event("auix_delete_child", _params, socket), do: {:noreply, socket}
 
   def auix_handle_event(
         "delete",
@@ -833,6 +844,31 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   end
 
   ## PRIVATE
+
+  # The parent one-to-many field whose key matches the client-supplied association name. Only the
+  # resource's own fields are consulted, and the name is compared as a string, so no atom is created
+  # from client input.
+  @spec find_one_to_many_field(map(), binary()) :: map() | nil
+  defp find_one_to_many_field(auix, association) do
+    auix.configurations
+    |> Map.get(auix.resource_name, %{})
+    |> Map.get(:resource_config, %{})
+    |> Map.get(:fields, %{})
+    |> Map.values()
+    |> Enum.find(fn
+      %{type: :one_to_many_association, key: key} -> to_string(key) == association
+      _field -> false
+    end)
+  end
+
+  # The compiled options of a related resource, holding its CRUD connectors.
+  @spec child_parsed_opts(map(), atom()) :: map()
+  defp child_parsed_opts(auix, resource) do
+    auix.configurations
+    |> Map.get(resource, %{})
+    |> Map.get(:parsed_opts, %{})
+  end
+
   @spec resource_schema(map()) :: module()
   defp resource_schema(%{configurations: configurations, resource_name: resource_name}) do
     get_in(configurations, [

@@ -6,6 +6,7 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
   alias Aurora.Uix.Guides.Inventory.Product
   alias Aurora.Uix.Guides.Inventory.ProductLocation
   alias Aurora.Uix.Guides.Inventory.ProductTransaction
+  alias Aurora.Uix.Repo
 
   auix_resource_metadata(:product_location, context: Inventory, schema: ProductLocation)
   auix_resource_metadata(:product_transaction, context: Inventory, schema: ProductTransaction)
@@ -49,5 +50,59 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
            |> LazyHTML.from_document()
            |> LazyHTML.query("tbody#product__product_transactions-show tr td:nth-of-type(3)")
            |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == expected_result
+  end
+
+  test "a one-to-many child delete ignores client functions and other parents' records", %{
+    conn: conn
+  } do
+    delete_all_inventory_data()
+    Process.register(self(), :auix_delete_probe)
+
+    [{_owner_key, owner}] = create_sample_products_with_transactions(1, 1, :owner)
+    [{_other_key, other}] = create_sample_products_with_transactions(1, 1, :other)
+
+    owner_txns = Inventory.list_product_transactions(where: [product_id: owner.id])
+    other_txns = Inventory.list_product_transactions(where: [product_id: other.id])
+    owner_txn = List.first(owner_txns)
+    other_txn = List.first(other_txns)
+
+    {:ok, view, _html} = live(conn, "/where-one_to_many-products/#{owner.id}/edit")
+
+    # A legacy "delete" carrying function references evaluates nothing and deletes nothing.
+    render_click(view, "delete", %{
+      "id" => owner_txn.id,
+      "get_function" => "send(:auix_delete_probe, :evaluated)",
+      "delete_function" => "nil"
+    })
+
+    refute_receive :evaluated, 200
+    assert Process.alive?(view.pid)
+    assert Repo.get(ProductTransaction, owner_txn.id)
+
+    # An unknown association deletes nothing.
+    render_click(view, "auix_delete_child", %{
+      "id" => owner_txn.id,
+      "association" => "does_not_exist"
+    })
+
+    assert Repo.get(ProductTransaction, owner_txn.id)
+
+    # A child of another parent deletes nothing.
+    render_click(view, "auix_delete_child", %{
+      "id" => other_txn.id,
+      "association" => "product_transactions"
+    })
+
+    assert Repo.get(ProductTransaction, other_txn.id)
+
+    # The child of the parent being edited still deletes.
+    render_click(view, "auix_delete_child", %{
+      "id" => owner_txn.id,
+      "association" => "product_transactions"
+    })
+
+    refute Repo.get(ProductTransaction, owner_txn.id)
+
+    Process.unregister(:auix_delete_probe)
   end
 end

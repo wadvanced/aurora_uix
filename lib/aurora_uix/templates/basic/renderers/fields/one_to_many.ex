@@ -73,6 +73,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
       |> put_in([:auix, :association, :related_key], field.data.related_key)
       |> put_in([:auix, :association, :owner_key], field.data.owner_key)
       |> put_in([:auix, :association, :parsed_opts], parsed_opts)
+      |> put_in([:auix, :association, :field_key], field.key)
       |> put_in([:auix, :layout_tree, :opts], Map.get(layout_tree, :opts, []))
       |> OneToManyActions.set_actions()
       |> apply_options()

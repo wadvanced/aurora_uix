@@ -133,11 +133,8 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
   def delete_child_action(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
       <.link
-        phx-click={JS.push("delete",
-            value: %{id: elem(@auix.row_info, 0),
-              context: @auix.association.related_resource_config.context,
-              get_function: inspect(@auix.association.related_parsed_opts.get_function),
-              delete_function: inspect(@auix.association.related_parsed_opts.delete_function)}
+        phx-click={JS.push("auix_delete_child",
+            value: %{id: elem(@auix.row_info, 0), association: @auix.association.field_key}
           )
           |> uix_hide(uix_id_selector(elem(@auix.row_info, 0)))}
         name={"auix-delete-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}

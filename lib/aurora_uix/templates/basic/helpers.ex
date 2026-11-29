@@ -1542,13 +1542,62 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   # Decodes an obfuscated routing stack string back into a stack struct
   @spec decode_routing_stack(binary()) :: struct()
   defp decode_routing_stack(obfuscated) do
-    obfuscated
-    |> Base.decode64!()
-    |> :zlib.uncompress()
-    |> Jason.decode!()
-    |> Map.get("values", [])
-    |> Enum.map(&%{path: &1["path"], type: String.to_existing_atom(&1["type"])})
-    |> Stack.new()
+    with {:ok, compressed} <- decode64(obfuscated),
+         {:ok, json} <- inflate(compressed),
+         {:ok, %{"values" => values}} when is_list(values) <- Jason.decode(json) do
+      values
+      |> Enum.map(&%{path: &1["path"], type: stack_type(&1["type"])})
+      |> Enum.reject(&(&1.type == nil))
+      |> Stack.new()
+    else
+      _malformed -> Stack.new([])
+    end
+  end
+
+  # A routing stack arrives in a client-controlled query parameter, so its decompression is bounded:
+  # a crafted value cannot expand without limit, and any malformed value yields an empty stack rather
+  # than raising.
+  @max_decoded_bytes 64 * 1024
+
+  @spec decode64(binary()) :: {:ok, binary()} | :error
+  defp decode64(encoded) when is_binary(encoded), do: Base.decode64(encoded)
+  defp decode64(_encoded), do: :error
+
+  @spec stack_type(term()) :: :navigate | :patch | nil
+  defp stack_type("navigate"), do: :navigate
+  defp stack_type("patch"), do: :patch
+  defp stack_type(_other), do: nil
+
+  @spec inflate(binary()) :: {:ok, binary()} | :error
+  defp inflate(compressed) do
+    z = :zlib.open()
+
+    try do
+      :zlib.inflateInit(z)
+      {:ok, inflate_loop(z, :zlib.safeInflate(z, compressed), [])}
+    rescue
+      _error -> :error
+    catch
+      :too_large -> :error
+    after
+      :zlib.close(z)
+    end
+  end
+
+  @spec inflate_loop(:zlib.zstream(), {:continue | :finished, iodata()}, iodata()) :: binary()
+  defp inflate_loop(z, {:continue, output}, acc) do
+    inflate_loop(z, :zlib.safeInflate(z, []), accumulate(acc, output))
+  end
+
+  defp inflate_loop(_z, {:finished, output}, acc) do
+    acc |> accumulate(output) |> IO.iodata_to_binary()
+  end
+
+  @spec accumulate(iodata(), iodata()) :: iodata()
+  defp accumulate(acc, output) do
+    acc = [acc | output]
+    if IO.iodata_length(acc) > @max_decoded_bytes, do: throw(:too_large)
+    acc
   end
 
   # Read from table

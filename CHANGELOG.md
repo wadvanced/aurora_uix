@@ -1,5 +1,18 @@
 # Changelog for Aurora UIX
 
+## [0.1.8]
+
+**Maintenance release**
+
+Upgrading from 0.1.7 needs no code changes.
+
+### Fixed
+
+- **One-to-many child deletion**: the child delete action resolves its context and CRUD functions
+  from the server's configuration instead of from the client, and deletes a child only when it
+  belongs to the parent being edited. The routing-stack query parameter is decoded with a bounded
+  decompression.
+
 ## [0.1.7] - 2026-10-12
 
 **Card View Sorting & Safer Dynamic Ids**

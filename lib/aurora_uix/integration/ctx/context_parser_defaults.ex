@@ -262,33 +262,22 @@ defmodule Aurora.Uix.Integration.Ctx.ContextParserDefaults do
   @spec create_function_reference(nil | module(), nil | function(), list(), integer()) ::
           nil | function()
   defp create_function_reference(nil, nil, _functions, expected_arity) do
-    {function_ref, _} =
-      Code.eval_string("&#{__MODULE__}.undefined_function/#{expected_arity}")
-
-    function_ref
+    Function.capture(__MODULE__, :undefined_function, expected_arity)
   end
 
   defp create_function_reference(context, nil, functions, expected_arity) do
-    implemented_functions =
+    implemented_by_name =
       :functions
       |> context.__info__()
       |> Enum.filter(fn {_name, arity} -> arity == expected_arity end)
-      |> Enum.map(&(&1 |> elem(0) |> to_string()))
+      |> Map.new(fn {name, _arity} -> {to_string(name), name} end)
 
-    auix_action_name =
+    found =
       functions
-      |> Enum.filter(&(&1 in implemented_functions))
-      |> List.first()
+      |> Enum.map(&to_string/1)
+      |> Enum.find_value(&Map.get(implemented_by_name, &1))
 
-    if auix_action_name do
-      context
-      |> Module.concat(nil)
-      |> then(&"&#{&1}.#{auix_action_name}/#{expected_arity}")
-      |> Code.eval_string()
-      |> elem(0)
-    else
-      nil
-    end
+    if found, do: Function.capture(context, found, expected_arity)
   end
 
   defp create_function_reference(_context, function_in_opts, _functions, expected_arity)
