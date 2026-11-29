@@ -209,7 +209,7 @@ For Ash Framework resources:
     backend_opts: [ash_actor_assign: :current_user]
   ```
 
-  See [Ash Integration → Authorization and policies](ash_authorization.md#authorization-and-policies)
+  See [Ash Authorization → Authorization and policies](ash_authorization.md#authorization-and-policies)
   for the worked example, troubleshooting checklist, and the full behaviour
   matrix.
 

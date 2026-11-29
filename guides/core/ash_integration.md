@@ -345,47 +345,6 @@ auix_resource_metadata :user, ash_resource: User
 auix_resource_metadata :user, schema: User
 ```
 
-### Examples
-
-#### Basic
-
-```elixir
-auix_resource_metadata :author do
-  ash_resource Author
-  field :name, required: true
-  field :bio, html_type: :textarea
-end
-```
-
-#### With Ordering
-
-```elixir
-auix_resource_metadata :post do
-  ash_resource Post
-  order_by [desc: :published_at]
-  field :title, required: true, length: 100
-  field :content, html_type: :textarea
-  field :published_at, readonly: true
-end
-```
-
-#### Multiple Resources
-
-```elixir
-defmodule MyAppWeb.BlogViews do
-  use Aurora.Uix
-
-  alias MyApp.Blog
-  alias MyApp.Blog.{Author, Post, Category}
-
-  auix_resource_metadata :author, ash_resource: Author
-  auix_resource_metadata :post, ash_resource: Post 
-  auix_resource_metadata :category, ash_resource: Category
-
-  auix_create_ui()
-end
-```
-
 ## How Aurora UIX Discovers Ash Actions
 
 One of Aurora UIX's strengths is its ability to work with your existing code. When configured to use an Ash resource, 
