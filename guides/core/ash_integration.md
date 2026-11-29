@@ -233,6 +233,8 @@ defmodule MyAppWeb.BlogViews do
   auix_resource_metadata :post do
     ash_resource Post
     order_by :title
+    field :author_id, option_label: :name
+    field :category_id, option_label: :name
     field :tags, resource: :tag
   end
 
@@ -247,7 +249,7 @@ defmodule MyAppWeb.BlogViews do
       inline([:name, :email, :bio])
     end
 
-    index_columns(:post, [:title, :author, :status])
+    index_columns(:post, [:title, :status])
 
     show_layout :post do
       stacked([:status, :title, :author, :comment])
@@ -256,7 +258,7 @@ defmodule MyAppWeb.BlogViews do
     edit_layout :post do
       stacked do
         inline([:title])
-        inline([:author])
+        inline([:author_id, :category_id])
         inline([:comment])
 
         group "details" do
@@ -272,26 +274,10 @@ end
 
 ### Step 4: Add to Router
 
-```elixir
-defmodule MyAppWeb.Router do
-  use MyAppWeb, :router
-
-  import Aurora.Uix.RouteHelper
-
-  # ... your pipelines
-
-  scope "/blog", MyAppWeb do
-    pipe_through :browser
-
-    auix_live_resources("/posts", BlogViews.Post)
-    auix_live_resources("/authors", BlogViews.Author)
-    auix_live_resources("/categories", BlogViews.Category)
-  end
-end
-```
-
-The [routes](../introduction/getting_started.md#3-add-routes-to-router), the stylesheet and the
-JavaScript hooks are set up as in [Getting Started](../introduction/getting_started.md).
+Route each resource as [Getting Started](../introduction/getting_started.md#3-add-routes-to-router)
+describes, naming the generated modules: `auix_live_resources("/posts", BlogViews.Post)`, and the same
+for `BlogViews.Author` and `BlogViews.Category`. The stylesheet and the JavaScript hooks are set up as
+in [Getting Started](../introduction/getting_started.md) too.
 
 That's it! Aurora UIX will generate complete CRUD interfaces using your existing Ash actions, without requiring any changes to your Ash resources or domain definitions.
 
@@ -357,47 +343,6 @@ You can also use `:schema` as an alias for `:ash_resource`. A `:context` is not 
 # These are equivalent
 auix_resource_metadata :user, ash_resource: User
 auix_resource_metadata :user, schema: User
-```
-
-### Examples
-
-#### Basic
-
-```elixir
-auix_resource_metadata :author do
-  ash_resource Author
-  field :name, required: true
-  field :bio, html_type: :textarea
-end
-```
-
-#### With Ordering
-
-```elixir
-auix_resource_metadata :post do
-  ash_resource Post
-  order_by [desc: :published_at]
-  field :title, required: true, length: 100
-  field :content, html_type: :textarea
-  field :published_at, readonly: true
-end
-```
-
-#### Multiple Resources
-
-```elixir
-defmodule MyAppWeb.BlogViews do
-  use Aurora.Uix
-
-  alias MyApp.Blog
-  alias MyApp.Blog.{Author, Post, Category}
-
-  auix_resource_metadata :author, ash_resource: Author
-  auix_resource_metadata :post, ash_resource: Post 
-  auix_resource_metadata :category, ash_resource: Category
-
-  auix_create_ui()
-end
 ```
 
 ## How Aurora UIX Discovers Ash Actions
@@ -528,6 +473,9 @@ end
 
 Aurora UIX intelligently handles Ash relationships defined in your resources, automatically rendering them with appropriate UI components based on their type. 
 This works with your existing relationship definitions—no changes needed.
+
+The index table has no column for a relationship: a name such as `:author` in `index_columns` is left
+out. Forms and show views render them.
 
 ### Belongs To Relationships
 
@@ -666,90 +614,6 @@ parent field with `resource:` to render the embedded record with its field optio
 `resource:` the field uses the resource named `<parent>__<field>`. See
 [Embedded Resources](resource_metadata.md#embedded-resources).
 
-## Advanced Examples
-
-### Custom Layouts with Ash Resources
-
-```elixir
-defmodule MyAppWeb.BlogViews do
-  use Aurora.Uix
-
-  alias MyApp.Blog
-  alias MyApp.Blog.Post
-
-  auix_resource_metadata :post,
-    ash_resource: Post,
-    order_by: [desc: :published_at]
-
-  auix_create_ui do
-    # Custom index columns
-    index_columns(:post, [:title, :author, :status, :published_at])
-
-    # Custom show layout
-    show_layout :post do
-      stacked do
-        inline([:title])
-        inline([:author, :category])
-        inline([:status, :published_at])
-        inline([:content])
-        
-        group "Metadata" do
-          inline([:inserted_at, :updated_at])
-        end
-      end
-    end
-
-    # Custom edit layout
-    edit_layout :post do
-      stacked do
-        inline([:title])
-        inline([:author_id])
-        inline([:category_id])
-        inline([:content])
-        
-        group "Publishing" do
-          inline([:status])
-          inline([:published_at])
-        end
-        
-        inline([:tags])
-      end
-    end
-  end
-end
-```
-
-### Conditional Field Display
-
-Use field options to control visibility:
-
-```elixir
-auix_resource_metadata :user do
-  ash_resource User
-  field :id, hidden: true
-  field :email, required: true
-  field :password_hash, omitted: true  # Completely excluded
-  field :role, html_type: :select
-  field :created_at, readonly: true
-  field :updated_at, readonly: true, hidden: true
-end
-```
-
-### Filtering and Sorting
-
-Configure default filtering and sorting:
-
-```elixir
-auix_resource_metadata :post do
-  ash_resource Post
-  order_by [desc: :published_at]
-  
-  field :title, filterable?: true
-  field :status, filterable?: true, html_type: :select
-  field :author_id, filterable?: true, html_type: :select, option_label: :name
-end
-```
-
 ## Ash vs Aurora UIX Filtering and Sorting
 
 Filtering and sorting can live in the Ash read action or in Aurora UIX. They combine, with two
@@ -799,115 +663,10 @@ end
 
 ## Choosing Between Ash and Context Integration
 
-Aurora UIX supports both integration approaches equally well. The choice depends on your application architecture, not Aurora UIX limitations.
-
-### Use Aurora UIX with Ash Integration When:
-
-✅ Your application **already uses** Ash Framework
-✅ You want to reuse existing Ash resource definitions and actions
-✅ Your team prefers declarative, action-based resource definitions
-✅ You need Ash's built-in features (authorization, multi-tenancy, etc.)
-✅ You want to leverage Ash's ecosystem (GraphQL, JSON:API, etc.)
-
-### Use Aurora UIX with Context Integration When:
-
-✅ You're starting a **new project** with Aurora UIX
-✅ Your team is more familiar with traditional Phoenix/Ecto patterns
-✅ You have an existing Phoenix app with Context modules
-✅ You prefer explicit function definitions and direct query control
-✅ Your domain logic is straightforward
-
-**Note**: When using Contexts, consider pairing Aurora UIX with [Aurora Ctx](https://github.com/wadvanced/aurora_ctx)—a declarative DSL for Context functions that provides a declarative approach.
-
-**Important**: Both approaches provide the same Aurora UIX features (layouts, field customization, relationships, etc.). The backend choice doesn't limit Aurora UIX functionality.
-
-### Backend Comparison
-
-| Aspect | Aurora UIX with Ash | Aurora UIX with Contexts |
-|--------|---------------------|--------------------------|
-| **Aurora UIX Features** | ✅ Full support | ✅ Full support |
-| **Resource Definition** | Ash resources | Ecto schemas |
-| **CRUD Operations** | Ash actions | Context functions |
-| **Discovery Method** | Automatic from actions | By naming convention |
-| **Authorization** | Via Ash policies | Manual in contexts |
-| **Configuration** | `:ash_resource` | `:schema`, `:context` |
-
-## Migrating Between Backends
-
-Aurora UIX's flexible architecture allows you to migrate between backends if your application needs change. Both directions are supported.
-
-### From Context to Ash (Adding Ash to Existing Aurora UIX App)
-
-If you want to add Ash to an existing Aurora UIX application using Contexts:
-
-1. **Create Ash Resource** from your Ecto schema:
-   ```elixir
-   # Before: Ecto Schema
-   defmodule MyApp.Accounts.User do
-     use Ecto.Schema
-     schema "users" do
-       field :email, :string
-       field :name, :string
-     end
-   end
-   
-   # After: Ash Resource
-   defmodule MyApp.Accounts.User do
-     use Ash.Resource,
-       data_layer: AshPostgres.DataLayer,
-       domain: MyApp.Accounts
-
-     postgres do
-       table "users"
-       repo MyApp.Repo
-     end
-
-     attributes do
-       uuid_primary_key :id
-       attribute :email, :string
-       attribute :name, :string
-     end
-     
-     actions do
-       default_accept [:email, :name]
-       defaults [:read, :create, :update, :destroy]
-     end
-   end
-   ```
-
-2. **Create Ash Domain** to replace your Context:
-   ```elixir
-   defmodule MyApp.Accounts do
-     use Ash.Domain
-     
-     resources do
-       resource MyApp.Accounts.User
-     end
-   end
-   ```
-
-3. **Update Aurora UIX Configuration**:
-   
-   ```elixir
-   # Before
-   auix_resource_metadata :user, schema: User, context: Accounts
-   
-   # After
-   # This is a semantic change, ash_resource is an alias of schema, 
-   # context (similar to ash domain in concept) is not used nor needed when working with ash
-   auix_resource_metadata :user, ash_resource: User
-   ```
-
-### From Ash to Context (Removing Ash Dependency)
-
-If you decide to remove Ash and use standard Phoenix Contexts:
-
-1. Convert Ash resource to standard Ecto schema
-2. Create Context module with CRUD functions (`list_users/1`, `get_user/2`, etc.)
-3. Update Aurora UIX configuration to use `:schema` and `:context` options
-4. Remove Ash dependencies from `mix.exs`
-
-The Aurora UIX UI code and layouts remain unchanged—only the backend configuration changes.
+Use the Ash integration when your application already uses Ash: your resources and actions are reused,
+and their policies apply. Use Ecto schemas with context functions otherwise, for example with
+[Aurora Ctx](https://github.com/wadvanced/aurora_ctx). Layouts, field options and views work the same on
+both, and one application can mix them.
 
 ## Troubleshooting
 
@@ -981,280 +740,14 @@ auix_resource_metadata :post do
 end
 ```
 
-## Best Practices for Aurora UIX with Ash
-
-These practices help Aurora UIX work optimally with your Ash resources.
-
-### 1. Mark Primary Actions
-
-Mark your main actions as primary. Aurora UIX picks them unless `backend_opts` names another one
-(see [Action Discovery Process](#action-discovery-process)):
-
-```elixir
-actions do
-  read :list do
-    primary? true
-  end
-  
-  create :create do
-    primary? true
-  end
-end
-```
-
-### 2. Configure Pagination for Index Views
-
-Enable pagination on custom read actions that Aurora UIX will use for index views:
-
-```elixir
-read :list do
-  primary? true
-  
-  pagination do
-    offset? true
-    countable true
-    default_limit 25
-    max_page_size 100
-  end
-end
-```
-
-### 3. Use Domains for Organization
-
-Group related resources in domains:
-
-```elixir
-defmodule MyApp.Blog do
-  use Ash.Domain
-  
-  resources do
-    resource Post
-    resource Author
-    resource Category
-    resource Tag
-  end
-end
-```
-
-### 4. Leverage Constraints for Auto-Configuration
-
-Aurora UIX reads Ash constraints to configure UI components automatically:
-
-```elixir
-attribute :status, :atom do
-  constraints one_of: [:draft, :published, :archived]
-  # Aurora UIX will render this as a select dropdown
-end
-```
-
-### 5. Document Custom Actions
-
-If using custom actions, document them:
-
-```elixir
-auix_resource_metadata :post,
-  ash_resource: Post,
-  # Use custom action for listing only published posts
-  backend_opts: [ash_read_action_paginated: :published_paginated]
-```
-
 ## Authorization and policies
 
-Aurora UIX threads an **actor** through every Ash call it generates, so resources
-protected by `Ash.Policy.Authorizer` work out of the box. You declare *where* the
-actor lives on `socket.assigns`; Aurora UIX does the plumbing.
-
-Use this when your Ash resources declare policies and you would otherwise have
-to pass `actor: …` to each `Ash.read/2`, `Ash.create/3`, etc. by hand.
-
-### End-to-end example
-
-#### 1. The Ash resource with a policy
-
-```elixir
-defmodule MyApp.Templates.InterfaceDocumentTemplate do
-  use Ash.Resource,
-    domain: MyApp.Templates,
-    data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
-
-  policies do
-    policy action_type(:read) do
-      authorize_if relates_to_actor_via(:owner)
-    end
-
-    policy action_type([:create, :update, :destroy]) do
-      authorize_if actor_attribute_equals(:role, :admin)
-    end
-  end
-
-  # ... attributes, relationships, actions
-end
-```
-
-#### 2. The Aurora UIX resource metadata
-
-```elixir
-defmodule MyAppWeb.TemplatesLive do
-  use Aurora.Uix
-
-  auix_resource_metadata :template,
-    ash_resource: MyApp.Templates.InterfaceDocumentTemplate,
-    backend_opts: [ash_actor_assign: :current_user]
-
-  auix_create_ui do
-    edit_layout :template do
-      inline [:title, :body]
-    end
-  end
-end
-```
-
-That one option — `backend_opts: [ash_actor_assign: :current_user]` — is all the configuration
-this feature needs.
-
-#### 3. Put the actor on `socket.assigns`
-
-Aurora UIX only **reads** the assign; it does not authenticate. Your host app
-must populate it before the generated LiveView mounts. The Phoenix 1.8 +
-AshAuthentication idiom is an `on_mount` hook inside a `live_session`:
-
-```elixir
-# lib/my_app_web/router.ex, inside `scope "/", MyAppWeb do`
-live_session :authenticated,
-  on_mount: {MyAppWeb.UserAuth, :ensure_authenticated} do
-  auix_live_resources("/templates", TemplatesLive.Template)
-end
-```
-
-```elixir
-# lib/my_app_web/user_auth.ex
-defmodule MyAppWeb.UserAuth do
-  use MyAppWeb, :verified_routes
-
-  import Phoenix.Component, only: [assign: 3]
-  import Phoenix.LiveView, only: [redirect: 2]
-
-  def on_mount(:ensure_authenticated, _params, session, socket) do
-    case fetch_current_user(session) do
-      {:ok, user} -> {:cont, assign(socket, :current_user, user)}
-      :error -> {:halt, redirect(socket, to: ~p"/sign-in")}
-    end
-  end
-end
-```
-
-`fetch_current_user/1` stands for your authentication.
-
-The assign key (`:current_user`) must match `ash_actor_assign:` exactly.
-
-### Where the actor is forwarded
-
-The single `ash_actor_assign:` line threads the actor through every Ash call
-Aurora UIX produces for the resource:
-
-- `Ash.read/2` — list, paginated list, `to_page`
-- `Ash.get/3` — item lookup for show/edit
-- `Ash.create/3`, `Ash.update/3`, `Ash.destroy/2` — write actions
-- `Ash.load/3` — relationship preloads
-- `AshPhoenix.Form.for_update/3` — form initialisation
-- Select/relationship dropdowns populated via `Ash.Query` — so option lists
-  also respect read policies
-
-### Alias: `:actor_assign`
-
-`:actor_assign` is accepted as a shorthand alias for `:ash_actor_assign` —
-they are interchangeable:
-
-```elixir
-auix_resource_metadata :template,
-  ash_resource: MyApp.Templates.InterfaceDocumentTemplate,
-  backend_opts: [actor_assign: :current_user]   # same as ash_actor_assign: :current_user
-```
-
-Pick the spelling that reads better in your codebase. The canonical name is
-`:ash_actor_assign` because Aurora UIX is backend-aware: future backends may
-introduce their own actor options without clashing.
-
-### Behaviour summary
-
-| Configuration                                                  | Behaviour                                                |
-|----------------------------------------------------------------|----------------------------------------------------------|
-| `ash_actor_assign:` unset (default)                             | No `actor:` added. Backward compatible.                  |
-| `ash_actor_assign: :current_user` + assign present             | `actor: socket.assigns.current_user` forwarded.          |
-| `ash_actor_assign: :current_user` + assign `nil` or missing    | No `actor:` added. Policy denies as actor-less.          |
-| `ash_actor_assign: "current_user"` (non-atom)                  | Compilation fails with the offending line.               |
-
-### Why `authorize?:` is not exposed
-
-Aurora UIX never sets `authorize?:` explicitly. Your Ash domain's `authorize`
-config (`:by_default`, `:when_requested`, or `:always`) continues to decide
-whether policies run — Aurora UIX never overrides that posture, and there is no
-"escape hatch" that silently disables authorization. The fix is always to
-thread the right actor.
-
-### What happens on a forbidden read or write
-
-- **Lists** (index, association lists, dropdown queries) translate `Ash.Error.Forbidden` into an
-  empty result, so the page renders an empty state.
-- **Opening a record** that the actor may not read shows "Item not found" and returns to the index.
-- **Create and update** return `{:error, %Ash.Error.Forbidden{}}`. The form shows an error flash and
-  stays open.
-- **A refused delete** from the index keeps the row and shows the error flash "Item could not be
-  deleted".
-
-### Using the actor from custom handlers
-
-If you override Aurora UIX's generated handlers (see
-[handler module](handlers.md)) and call Ash yourself, use
-`Aurora.Uix.Templates.Basic.Helpers.backend_socket_opts/2` to extract the
-`[actor: …]` keyword list from the socket before merging it into your own
-options:
-
-```elixir
-defmodule MyAppWeb.TemplateIndexHandler do
-  use Aurora.Uix.Templates.Basic.Handlers.IndexImpl
-
-  alias Aurora.Uix.Events
-  alias MyApp.Templates.InterfaceDocumentTemplate, as: Template
-
-  @impl IndexImpl
-  def auix_handle_event("archive", %{"id" => id}, socket) do
-    actor_opts = backend_socket_opts(socket, socket.assigns.auix.get_function)
-
-    Template
-    |> Ash.get!(id, actor_opts)
-    |> Ash.update!(%{}, [action: :archive] ++ actor_opts)
-
-    Events.refresh()
-
-    {:noreply, socket}
-  end
-
-  def auix_handle_event(event, params, socket), do: super(event, params, socket)
-end
-```
-
-This is the same helper Aurora UIX's own select/dropdown population uses,
-which is why dropdowns are policy-correct without further configuration.
-
-### Troubleshooting
-
-- **"I get `Forbidden` but the user is logged in."** Check that the
-  `ash_actor_assign:` value matches the assign key set by your `on_mount`
-  hook *exactly*. Also confirm the `on_mount` is wired in the `live_session`
-  that contains the Aurora UIX route — a missing hook leaves the assign
-  unset and Aurora UIX falls through to actor-less calls.
-- **"The list comes back empty."** Expected when the read policy denies the
-  current actor. Aurora UIX swallows `Ash.Error.Forbidden` on reads so the
-  index page still renders. Inspect with `Ash.read/2` from `iex` using the
-  same actor to confirm.
-- **"I want policies off for one screen."** Don't. Configure the domain's
-  `authorize` posture (or the resource's policies) instead of trying to
-  override Aurora UIX. There is intentionally no escape hatch here.
+Name the assign that holds the actor with `backend_opts: [ash_actor_assign: :current_user]`, and every
+Ash call of the generated views passes it. See [Ash Authorization](ash_authorization.md).
 
 ## Related guides
 
+- [Ash Authorization](ash_authorization.md) - Actors and policies
 - [Customizing & Extending Aurora UIX](../customization/customization.md) - The central customization hub
 - [Resource Metadata](resource_metadata.md) - Configure fields, validations, and display options
 - [Layouts](layouts.md) - Build custom UI structures with Aurora UIX's layout DSL

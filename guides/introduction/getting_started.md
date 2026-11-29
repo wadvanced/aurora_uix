@@ -268,7 +268,7 @@ For detailed configuration options, see the [Resource Metadata Guide](../core/re
 > **Using Ash with policies?** If your resource is protected by
 > `Ash.Policy.Authorizer`, add `backend_opts: [ash_actor_assign: :current_user]` to thread the
 > current user as the Ash actor on every generated CRUD call. See
-> [Ash Integration → Authorization and policies](../core/ash_integration.md#authorization-and-policies).
+> [Ash Authorization → Authorization and policies](../core/ash_authorization.md#authorization-and-policies).
 
 ### 2. Generate UI Layout
 
@@ -397,8 +397,10 @@ session that made a change refreshes. See
 | Run your own logic when the views load, save or receive events | [Handlers and Events](../core/handlers.md#handler-hooks) |
 | Share metadata and layouts between modules | [Organizing Modules](../core/organizing_modules.md) |
 | Make the UI look and behave like your application | [Customizing & Extending](../customization/customization.md) |
-| Use Ash resources, actors and policies | [Ash Integration](../core/ash_integration.md) |
-| Write your own templates or data source | [Advanced Usage](../advanced/advanced_usage.md) |
+| Use Ash resources | [Ash Integration](../core/ash_integration.md) |
+| Apply Ash policies to the signed-in actor | [Ash Authorization](../core/ash_authorization.md) |
+| Write your own template | [Advanced Usage](../advanced/advanced_usage.md#using-your-own-template) |
+| Connect another data source | [Custom Backends](../advanced/custom_backends.md) |
 
 ### Troubleshooting
 

@@ -52,7 +52,7 @@ defmodule Aurora.Uix.Integration.Ash.ContextParserDefaults do
         # or, equivalently:
         # backend_opts: [actor_assign: :current_user]     # alias
 
-  See the [Ash integration guide — Authorization and policies](ash_integration.html#authorization-and-policies)
+  See the [Ash Authorization guide](ash_authorization.html#authorization-and-policies)
   for the worked example and the full behaviour matrix.
   """
   @behaviour Aurora.Uix.Integration.ContextParserDefaults

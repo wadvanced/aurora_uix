@@ -209,7 +209,7 @@ For Ash Framework resources:
     backend_opts: [ash_actor_assign: :current_user]
   ```
 
-  See [Ash Integration → Authorization and policies](ash_integration.md#authorization-and-policies)
+  See [Ash Authorization → Authorization and policies](ash_authorization.md#authorization-and-policies)
   for the worked example, troubleshooting checklist, and the full behaviour
   matrix.
 
@@ -402,8 +402,8 @@ The backend type determines how CRUD operations are resolved:
 
 > **Note:** Aurora UIX's architecture supports custom backend implementations beyond Context
 > and Ash. You can integrate other data layers or frameworks by implementing the required
-> behaviours. See [Defining Custom Backends](../advanced/advanced_usage.md#defining-custom-backends)
-> in the Advanced Usage guide for details.
+> behaviours. See [Custom Backends](../advanced/custom_backends.md#defining-custom-backends)
+> for details.
 
 - `Aurora.Uix.Resource` - Holds information about the resource to be rendered.
 - `Aurora.Uix.Field` - Struct for the available field properties.
