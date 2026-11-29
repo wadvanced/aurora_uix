@@ -68,61 +68,35 @@ Aurora UIX is a metadata-driven UI framework for Elixir's Phoenix LiveView that 
 ---
 ## ⚡ Quick Example
 
-See Aurora UIX in action. In just a few lines of code, generate a complete, responsive product management interface:
+Describe a resource, then lay out its views:
 
 ```elixir
 defmodule MyAppWeb.Products do
   use Aurora.Uix
+
+  alias MyApp.Inventory
   alias MyApp.Inventory.Product
 
-  # 1. Define resource metadata (once)
   auix_resource_metadata :product do
-    context MyApp.Inventory
+    context Inventory
     schema Product
     field :name, placeholder: "Product name", required: true
     field :price, precision: 12, scale: 2
-    field :stock, required: true
   end
 
-  # 2. Define layouts for each view
   auix_create_ui do
-    # Index with pagination
-    index_columns :product, [:name, :price, :stock],
-      pagination_items_per_page: 20
+    index_columns :product, [:name, :price]
 
-    # Organized edit form
     edit_layout :product do
-      stacked do
-        inline [:name]
-        sections do
-          section "Pricing" do
-            stacked [:price]
-          end
-          section "Inventory" do
-            stacked [:stock]
-          end
-        end
-      end
-    end
-
-    # Detailed show view
-    show_layout :product do
-      stacked do
-        inline [:name, :price, :stock]
-      end
+      inline [:name, :price]
     end
   end
 end
 ```
 
-**Result:** Complete, responsive CRUD interface with:
-- ✅ Paginated list view with sorting and filtering
-- ✅ Organized multi-section edit form
-- ✅ Detailed product view
-- ✅ Automatic validation and error handling
-- ✅ Real-time updates via Phoenix LiveView
-- ✅ Mobile-responsive design
-- ✅ Theme support
+Once [routed](./guides/introduction/getting_started.md#3-add-routes-to-router), it gives you a
+product list, a show view and the forms to create and edit. The Overview has a
+[fuller example](./guides/overview/overview.md#complete-example) with sections and associations.
 
 ---
 ## 🚀 Getting Started
@@ -144,25 +118,6 @@ stylesheet, the icons, the JavaScript hooks, your first views and their routes.
 
 Starting from nothing installed? Follow
 **[Build Your First App](./guides/tutorial/build_your_first_app.md)** instead.
-
----
-## 💡 Use Cases
-
-Aurora UIX excels in these scenarios:
-
-| Use Case | Why Aurora UIX? |
-|----------|----------------|
-| **Admin Panels** | Generate admin dashboards for internal tools in hours, not weeks |
-| **Data Management Apps** | Build CRUD-heavy applications focused on data entry and management |
-| **Rapid Prototyping** | Quickly validate ideas and MVPs without UI boilerplate |
-| **Internal Tools** | Create tools for your team without investing in custom UI |
-| **CRUD-First Apps** | Applications where 80% of the UI is standard CRUD operations |
-
-Aurora UIX is **best suited** when:
-- Your primary need is CRUD operations with standard UI patterns
-- You want compile-time safety and performance
-- Consistency across the application is important
-- You value maintainable, declarative configuration
 
 ---
 ## 📖 Documentation & Guides
