@@ -474,8 +474,8 @@ end
 Aurora UIX intelligently handles Ash relationships defined in your resources, automatically rendering them with appropriate UI components based on their type. 
 This works with your existing relationship definitions—no changes needed.
 
-The index table has no column for a relationship: a name such as `:author` in `index_columns` is left
-out. Forms and show views render them.
+The index table has no column for a relationship: a name such as `:author` in `index_columns` fails
+compilation. Forms and show views render them.
 
 ### Belongs To Relationships
 

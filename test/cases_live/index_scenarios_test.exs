@@ -817,12 +817,6 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
                "#{m} [name='auix-card-body'] .auix-items-card-item-label",
                "Quantity"
              )
-
-      refute has_element?(
-               view,
-               "#{m} [name='auix-card-body'] .auix-items-card-item-label",
-               "Product"
-             )
     end)
   end
 
