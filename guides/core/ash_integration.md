@@ -233,6 +233,8 @@ defmodule MyAppWeb.BlogViews do
   auix_resource_metadata :post do
     ash_resource Post
     order_by :title
+    field :author_id, option_label: :name
+    field :category_id, option_label: :name
     field :tags, resource: :tag
   end
 
@@ -256,7 +258,7 @@ defmodule MyAppWeb.BlogViews do
     edit_layout :post do
       stacked do
         inline([:title])
-        inline([:author])
+        inline([:author_id, :category_id])
         inline([:comment])
 
         group "details" do
@@ -272,26 +274,10 @@ end
 
 ### Step 4: Add to Router
 
-```elixir
-defmodule MyAppWeb.Router do
-  use MyAppWeb, :router
-
-  import Aurora.Uix.RouteHelper
-
-  # ... your pipelines
-
-  scope "/blog", MyAppWeb do
-    pipe_through :browser
-
-    auix_live_resources("/posts", BlogViews.Post)
-    auix_live_resources("/authors", BlogViews.Author)
-    auix_live_resources("/categories", BlogViews.Category)
-  end
-end
-```
-
-The [routes](../introduction/getting_started.md#3-add-routes-to-router), the stylesheet and the
-JavaScript hooks are set up as in [Getting Started](../introduction/getting_started.md).
+Route each resource as [Getting Started](../introduction/getting_started.md#3-add-routes-to-router)
+describes, naming the generated modules: `auix_live_resources("/posts", BlogViews.Post)`, and the same
+for `BlogViews.Author` and `BlogViews.Category`. The stylesheet and the JavaScript hooks are set up as
+in [Getting Started](../introduction/getting_started.md) too.
 
 That's it! Aurora UIX will generate complete CRUD interfaces using your existing Ash actions, without requiring any changes to your Ash resources or domain definitions.
 
@@ -666,90 +652,6 @@ parent field with `resource:` to render the embedded record with its field optio
 `resource:` the field uses the resource named `<parent>__<field>`. See
 [Embedded Resources](resource_metadata.md#embedded-resources).
 
-## Advanced Examples
-
-### Custom Layouts with Ash Resources
-
-```elixir
-defmodule MyAppWeb.BlogViews do
-  use Aurora.Uix
-
-  alias MyApp.Blog
-  alias MyApp.Blog.Post
-
-  auix_resource_metadata :post,
-    ash_resource: Post,
-    order_by: [desc: :published_at]
-
-  auix_create_ui do
-    # Custom index columns
-    index_columns(:post, [:title, :author, :status, :published_at])
-
-    # Custom show layout
-    show_layout :post do
-      stacked do
-        inline([:title])
-        inline([:author, :category])
-        inline([:status, :published_at])
-        inline([:content])
-        
-        group "Metadata" do
-          inline([:inserted_at, :updated_at])
-        end
-      end
-    end
-
-    # Custom edit layout
-    edit_layout :post do
-      stacked do
-        inline([:title])
-        inline([:author_id])
-        inline([:category_id])
-        inline([:content])
-        
-        group "Publishing" do
-          inline([:status])
-          inline([:published_at])
-        end
-        
-        inline([:tags])
-      end
-    end
-  end
-end
-```
-
-### Conditional Field Display
-
-Use field options to control visibility:
-
-```elixir
-auix_resource_metadata :user do
-  ash_resource User
-  field :id, hidden: true
-  field :email, required: true
-  field :password_hash, omitted: true  # Completely excluded
-  field :role, html_type: :select
-  field :created_at, readonly: true
-  field :updated_at, readonly: true, hidden: true
-end
-```
-
-### Filtering and Sorting
-
-Configure default filtering and sorting:
-
-```elixir
-auix_resource_metadata :post do
-  ash_resource Post
-  order_by [desc: :published_at]
-  
-  field :title, filterable?: true
-  field :status, filterable?: true, html_type: :select
-  field :author_id, filterable?: true, html_type: :select, option_label: :name
-end
-```
-
 ## Ash vs Aurora UIX Filtering and Sorting
 
 Filtering and sorting can live in the Ash read action or in Aurora UIX. They combine, with two
@@ -799,115 +701,10 @@ end
 
 ## Choosing Between Ash and Context Integration
 
-Aurora UIX supports both integration approaches equally well. The choice depends on your application architecture, not Aurora UIX limitations.
-
-### Use Aurora UIX with Ash Integration When:
-
-✅ Your application **already uses** Ash Framework
-✅ You want to reuse existing Ash resource definitions and actions
-✅ Your team prefers declarative, action-based resource definitions
-✅ You need Ash's built-in features (authorization, multi-tenancy, etc.)
-✅ You want to leverage Ash's ecosystem (GraphQL, JSON:API, etc.)
-
-### Use Aurora UIX with Context Integration When:
-
-✅ You're starting a **new project** with Aurora UIX
-✅ Your team is more familiar with traditional Phoenix/Ecto patterns
-✅ You have an existing Phoenix app with Context modules
-✅ You prefer explicit function definitions and direct query control
-✅ Your domain logic is straightforward
-
-**Note**: When using Contexts, consider pairing Aurora UIX with [Aurora Ctx](https://github.com/wadvanced/aurora_ctx)—a declarative DSL for Context functions that provides a declarative approach.
-
-**Important**: Both approaches provide the same Aurora UIX features (layouts, field customization, relationships, etc.). The backend choice doesn't limit Aurora UIX functionality.
-
-### Backend Comparison
-
-| Aspect | Aurora UIX with Ash | Aurora UIX with Contexts |
-|--------|---------------------|--------------------------|
-| **Aurora UIX Features** | ✅ Full support | ✅ Full support |
-| **Resource Definition** | Ash resources | Ecto schemas |
-| **CRUD Operations** | Ash actions | Context functions |
-| **Discovery Method** | Automatic from actions | By naming convention |
-| **Authorization** | Via Ash policies | Manual in contexts |
-| **Configuration** | `:ash_resource` | `:schema`, `:context` |
-
-## Migrating Between Backends
-
-Aurora UIX's flexible architecture allows you to migrate between backends if your application needs change. Both directions are supported.
-
-### From Context to Ash (Adding Ash to Existing Aurora UIX App)
-
-If you want to add Ash to an existing Aurora UIX application using Contexts:
-
-1. **Create Ash Resource** from your Ecto schema:
-   ```elixir
-   # Before: Ecto Schema
-   defmodule MyApp.Accounts.User do
-     use Ecto.Schema
-     schema "users" do
-       field :email, :string
-       field :name, :string
-     end
-   end
-   
-   # After: Ash Resource
-   defmodule MyApp.Accounts.User do
-     use Ash.Resource,
-       data_layer: AshPostgres.DataLayer,
-       domain: MyApp.Accounts
-
-     postgres do
-       table "users"
-       repo MyApp.Repo
-     end
-
-     attributes do
-       uuid_primary_key :id
-       attribute :email, :string
-       attribute :name, :string
-     end
-     
-     actions do
-       default_accept [:email, :name]
-       defaults [:read, :create, :update, :destroy]
-     end
-   end
-   ```
-
-2. **Create Ash Domain** to replace your Context:
-   ```elixir
-   defmodule MyApp.Accounts do
-     use Ash.Domain
-     
-     resources do
-       resource MyApp.Accounts.User
-     end
-   end
-   ```
-
-3. **Update Aurora UIX Configuration**:
-   
-   ```elixir
-   # Before
-   auix_resource_metadata :user, schema: User, context: Accounts
-   
-   # After
-   # This is a semantic change, ash_resource is an alias of schema, 
-   # context (similar to ash domain in concept) is not used nor needed when working with ash
-   auix_resource_metadata :user, ash_resource: User
-   ```
-
-### From Ash to Context (Removing Ash Dependency)
-
-If you decide to remove Ash and use standard Phoenix Contexts:
-
-1. Convert Ash resource to standard Ecto schema
-2. Create Context module with CRUD functions (`list_users/1`, `get_user/2`, etc.)
-3. Update Aurora UIX configuration to use `:schema` and `:context` options
-4. Remove Ash dependencies from `mix.exs`
-
-The Aurora UIX UI code and layouts remain unchanged—only the backend configuration changes.
+Use the Ash integration when your application already uses Ash: your resources and actions are reused,
+and their policies apply. Use Ecto schemas with context functions otherwise, for example with
+[Aurora Ctx](https://github.com/wadvanced/aurora_ctx). Layouts, field options and views work the same on
+both, and one application can mix them.
 
 ## Troubleshooting
 
@@ -981,85 +778,14 @@ auix_resource_metadata :post do
 end
 ```
 
-## Best Practices for Aurora UIX with Ash
+## Authorization and policies
 
-These practices help Aurora UIX work optimally with your Ash resources.
-
-### 1. Mark Primary Actions
-
-Mark your main actions as primary. Aurora UIX picks them unless `backend_opts` names another one
-(see [Action Discovery Process](#action-discovery-process)):
-
-```elixir
-actions do
-  read :list do
-    primary? true
-  end
-  
-  create :create do
-    primary? true
-  end
-end
-```
-
-### 2. Configure Pagination for Index Views
-
-Enable pagination on custom read actions that Aurora UIX will use for index views:
-
-```elixir
-read :list do
-  primary? true
-  
-  pagination do
-    offset? true
-    countable true
-    default_limit 25
-    max_page_size 100
-  end
-end
-```
-
-### 3. Use Domains for Organization
-
-Group related resources in domains:
-
-```elixir
-defmodule MyApp.Blog do
-  use Ash.Domain
-  
-  resources do
-    resource Post
-    resource Author
-    resource Category
-    resource Tag
-  end
-end
-```
-
-### 4. Leverage Constraints for Auto-Configuration
-
-Aurora UIX reads Ash constraints to configure UI components automatically:
-
-```elixir
-attribute :status, :atom do
-  constraints one_of: [:draft, :published, :archived]
-  # Aurora UIX will render this as a select dropdown
-end
-```
-
-### 5. Document Custom Actions
-
-If using custom actions, document them:
-
-```elixir
-auix_resource_metadata :post,
-  ash_resource: Post,
-  # Use custom action for listing only published posts
-  backend_opts: [ash_read_action_paginated: :published_paginated]
-```
+Name the assign that holds the actor with `backend_opts: [ash_actor_assign: :current_user]`, and every
+Ash call of the generated views passes it. See [Ash Authorization](ash_authorization.md).
 
 ## Related guides
 
+- [Ash Authorization](ash_authorization.md) - Actors and policies
 - [Customizing & Extending Aurora UIX](../customization/customization.md) - The central customization hub
 - [Resource Metadata](resource_metadata.md) - Configure fields, validations, and display options
 - [Layouts](layouts.md) - Build custom UI structures with Aurora UIX's layout DSL

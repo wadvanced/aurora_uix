@@ -1,7 +1,8 @@
 # Advanced Usage
 
 This guide covers advanced topics for customizing and extending Aurora UIX. To share resource metadata
-and layouts between modules, see [Organizing Modules](../core/organizing_modules.md).
+and layouts between modules, see [Organizing Modules](../core/organizing_modules.md). To connect another
+data source, see [Custom Backends](custom_backends.md).
 
 ## How Templates Work
 
@@ -170,6 +171,7 @@ The repository's tests show these conversions:
 
 ## Related guides
 
+- [Custom Backends](custom_backends.md) — another data source
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub
 - [Custom Actions](../customization/custom_actions.md) — the action system reference
 - [Creating Custom Registered Themes](../customization/theming.md) — theme authoring

@@ -14,7 +14,7 @@ Aurora UIX generates complete CRUD UIs out of the box — this hub catalogs ever
 | Add/remove/replace action buttons | Action operations | [Custom Actions](custom_actions.md) |
 | Hook into mount/save/events | Handler modules (`auix_*` callbacks) | [Handlers and Events](../core/handlers.md) |
 | Share metadata and layouts, reuse modules | `auix_resource/1`, `include:`, `use:` | [Organizing Modules](../core/organizing_modules.md) |
-| Connect another data source | Custom backends | [Advanced Usage](../advanced/advanced_usage.md) |
+| Connect another data source | Custom backends | [Custom Backends](../advanced/custom_backends.md) |
 
 ## 1. Theming & Styling
 
@@ -116,10 +116,10 @@ Options of the resource itself that shape its index list (an `index_columns` lay
 
 ## 7. Deep Extension Points
 
-**What it is:** deeper changes to the generation pipeline — custom layout trees, [your own template](../advanced/advanced_usage.md#using-your-own-template), custom data backends (implement `Aurora.Uix.Integration.Crud`), [your own layout options](../core/layouts.md#your-own-layout-options), and [metadata/UI module separation](../core/organizing_modules.md#separating-resource-metadata-from-ui-modules) for reuse across views.
+**What it is:** deeper changes to the generation pipeline — custom layout trees, [your own template](../advanced/advanced_usage.md#using-your-own-template), [custom data backends](../advanced/custom_backends.md), [your own layout options](../core/layouts.md#your-own-layout-options), and [metadata/UI module separation](../core/organizing_modules.md#separating-resource-metadata-from-ui-modules) for reuse across views.
 **When to use it:** you need different generated modules, the Ecto/Ash backends don't fit (GraphQL/REST data source) or you need multi-representation metadata.
 
-→ **See:** [Advanced Usage](../advanced/advanced_usage.md) — how templates work, macro conversions, custom backends
+→ **See:** [Advanced Usage](../advanced/advanced_usage.md) — how templates work, macro conversions
 
 ## 8. Internationalization
 
@@ -138,3 +138,4 @@ Options of the resource itself that shape its index list (an `index_columns` lay
 - [Custom Actions](custom_actions.md)
 - [Organizing Modules](../core/organizing_modules.md)
 - [Advanced Usage](../advanced/advanced_usage.md)
+- [Custom Backends](../advanced/custom_backends.md)

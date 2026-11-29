@@ -148,7 +148,7 @@ thread the right actor.
 ### Using the actor from custom handlers
 
 If you override Aurora UIX's generated handlers (see
-[handler module](handlers.md)) and call Ash yourself, use
+[handler module](handlers.md#handler-hooks)) and call Ash yourself, use
 `Aurora.Uix.Templates.Basic.Helpers.backend_socket_opts/2` to extract the
 `[actor: …]` keyword list from the socket before merging it into your own
 options:
@@ -194,3 +194,9 @@ which is why dropdowns are policy-correct without further configuration.
 - **"I want policies off for one screen."** Don't. Configure the domain's
   `authorize` posture (or the resource's policies) instead of trying to
   override Aurora UIX. There is intentionally no escape hatch here.
+
+## Related guides
+
+- [Ash Integration](ash_integration.md) — resources, actions and relationships
+- [Handlers and Events](handlers.md) — your own logic in the generated views
+- [Troubleshooting](../advanced/troubleshooting.md#ash-policy-protected-resource-shows-no-rows) — an empty list or a forbidden write

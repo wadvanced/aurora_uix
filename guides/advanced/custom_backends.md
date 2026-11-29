@@ -256,3 +256,9 @@ auix_live_resources("/notes", NoteViews.Note)
 
 The built-in backends are in `lib/aurora_uix/integration/ctx/` and
 `lib/aurora_uix/integration/ash/`.
+
+## Related guides
+
+- [Resource Metadata](../core/resource_metadata.md#backend-types) — how the backend of a resource is chosen
+- [Advanced Usage](advanced_usage.md) — templates and macro conversions
+- [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub

@@ -42,7 +42,7 @@ Aurora UIX is a metadata-driven UI framework for Elixir's Phoenix LiveView that 
 - **Filtering and sorting** - Filters on the index fields (turn one off with `filterable?: false`), sortable column headers, and `where` and `order_by` to scope a list
 - **Pagination** - Pages in the table, infinite scroll in the card view
 - **Live updates** - With a PubSub server configured, [open lists re-read their page](./guides/core/live_updates.md) when another session saves or deletes a record
-- **Ash authorization** - The current actor is [passed to every generated call](./guides/core/ash_integration.md#authorization-and-policies), so your policies apply
+- **Ash authorization** - The current actor is [passed to every generated call](./guides/core/ash_authorization.md#authorization-and-policies), so your policies apply
 - **Ash calculations and aggregates** - [Discovered and loaded](./guides/core/ash_integration.md#calculations-and-aggregates) like any other field
 
 ### Embed
@@ -180,11 +180,14 @@ Complete documentation is available in the [guides](./guides/overview/overview.m
 - **[LiveView Integration](./guides/core/liveview.md)** — Generated modules, streams and navigation
 - **[Handlers and Events](./guides/core/handlers.md)** — Event handling and business logic
 - **[Live Updates](./guides/core/live_updates.md)** — Lists that refresh when data changes
+- **[Ash Integration](./guides/core/ash_integration.md)** — Ash resources, actions and relationships
+- **[Ash Authorization](./guides/core/ash_authorization.md)** — Actors and policies
 - **[Customizing & Extending](./guides/customization/customization.md)** — Central hub for styling, theming, component overrides, and custom actions
 - **[Styling](./guides/customization/styling.md)** — Host styling with `--auix-*` variable overrides and the cascade-layer model
 - **[Internationalization](./guides/core/internationalization.md)** — Configuring the Gettext backend, automatic POT generation, and translation workflow
 - **[CSS Bridges](./guides/customization/writing_a_style_bridge.md)** — Mapping host design-system tokens onto `--auix-*` variables
-- **[Advanced Usage](./guides/advanced/advanced_usage.md)** — Templates and custom backends
+- **[Advanced Usage](./guides/advanced/advanced_usage.md)** — Templates and macro conversions
+- **[Custom Backends](./guides/advanced/custom_backends.md)** — Connect another data source
 - **[Troubleshooting](./guides/advanced/troubleshooting.md)** — Common issues and solutions
 
 ---
