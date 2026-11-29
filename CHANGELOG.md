@@ -92,6 +92,9 @@ breaking changes: see the What's New guide for the upgrade checklist.
 
 ### Fixed
 
+- **daisyUI bridge in dark mode**: primary buttons, the current page number and embedded record
+  counts had light text on a light background. The bridge now uses the theme's dark text there. A
+  bridge file already in an application is replaced only by `mix auix.gen.stylesheet --force`.
 - **Association and embed index columns**: `index_columns` accepted an association or embed field
   and then showed no column for it, with no error. Naming one now fails compilation, listing the
   fields the index table cannot show.

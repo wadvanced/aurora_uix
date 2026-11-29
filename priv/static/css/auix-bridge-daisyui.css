@@ -1,7 +1,7 @@
 /* Aurora UIX × daisyUI bridge.
    Import AFTER auix-variables.css and BEFORE auix-rules.css.
    daisyUI swaps --color-base-* per active theme, so light/dark are inherited
-   automatically — no separate dark block is needed. */
+   automatically. Only the text on accent backgrounds has dark blocks. */
 
 @layer auix.bridge {
   :root, :host {
@@ -51,5 +51,18 @@
     --auix-border-radius-small:       var(--radius-selector, 0.25rem);
     --auix-border-radius-large:       var(--radius-box, 1rem);
     --auix-border-width-default:      var(--border, 1px);
+  }
+
+  /* In dark mode the theme paints accents (primary buttons, current page, badges) light, and
+     daisyUI's primary content is light too: use the dark text the theme pairs with them.
+     The selectors are the ones the themes switch to dark with. */
+  :root[data-theme="dark"], :host[data-theme="dark"] {
+    --auix-color-text-on-accent: var(--dark--auix-color-text-on-accent, var(--color-primary-content));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]), :host:not([data-theme="light"]) {
+      --auix-color-text-on-accent: var(--dark--auix-color-text-on-accent, var(--color-primary-content));
+    }
   }
 }
