@@ -5,8 +5,9 @@
 **Maintenance release**
 
 Upgrading from 0.1.7 needs no code changes, unless a link opens a record that an index's `where`
-leaves out, a custom action sends the delete event of a default action the layout removed, or your
-own controls send filter events for a field the index does not offer as a filter.
+leaves out, a custom action sends the delete event of a default action the layout removed, your own
+controls send filter events for a field the index does not offer as a filter, or the application
+uses a dependency the package no longer brings.
 
 ### Fixed
 
@@ -20,12 +21,21 @@ own controls send filter events for a field the index does not offer as a filter
   The record is read by the get function with the `where` added, so a list function or action
   that filters more does not stop it from opening. A custom `get_function` receives the `where` in
   its options. Before, the `where` only filtered the list.
+- **Malformed client input**: a malformed page number, section tab, upload field, record-navigator
+  entry or route path is ignored instead of stopping the LiveView, and a routing stack keeps only
+  local paths.
 - **Index filter input**: the filter applies only the index's `filterable?` fields and the
   conditions each one lists; any other field or condition sent by the client is ignored. Before,
   the client could filter on any field with any operator, including `ilike` with its own pattern.
 - **Removed delete actions**: removing `:default_row_delete` or `:default_selected_delete_all` from
   an index, or `:default_row_delete` from a one-to-many field, also refuses the event that
   action sends. Before, it only hid the button, and a client could still send the event.
+
+### Changed
+
+- **Package dependencies**: `ash_postgres`, `bandit`, `esbuild`, `phoenix_live_dashboard`,
+  `telemetry_metrics` and `telemetry_poller` serve only the library's own demo and test app, and are
+  no longer required by the package. The package starts no application of its own.
 
 ## [0.1.7] - 2026-10-12
 

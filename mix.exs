@@ -34,7 +34,8 @@ defmodule Aurora.Uix.MixProject do
           ~r"/-local-.*",
           ~r"/aurora_uix_web*",
           ~r"/aurora_uix/guides/*",
-          ~r"/aurora_uix/repo\.ex$"
+          ~r"/aurora_uix/repo\.ex$",
+          ~r"/aurora_uix/application\.ex$"
         ]
       ],
 
@@ -223,9 +224,9 @@ defmodule Aurora.Uix.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      mod: {Aurora.Uix.Application, []},
       extra_applications: [:logger, :runtime_tools]
     ]
+    |> demo_application(Mix.env())
 
     # end
   end
@@ -235,10 +236,10 @@ defmodule Aurora.Uix.MixProject do
     [
       {:ash, "~> 3.34"},
       {:ash_phoenix, "~> 2.3"},
-      {:ash_postgres, "~> 2.14"},
+      {:ash_postgres, "~> 2.14", only: [:dev, :test]},
       {:aurora_ctx, "~> 0.1.11"},
       {:accessible, "~> 0.3"},
-      {:bandit, "~> 1.12"},
+      {:bandit, "~> 1.12", only: [:dev, :test]},
       {:css_parser, "~> 0.1"},
       {:ecto_sql, "~> 3.14"},
       {:gettext, "~> 1.0"},
@@ -254,17 +255,17 @@ defmodule Aurora.Uix.MixProject do
       {:phoenix, "~> 1.8"},
       {:phoenix_ecto, "~> 4.7"},
       {:phoenix_html, "~> 4.3"},
-      {:phoenix_live_dashboard, "~> 0.9"},
+      {:phoenix_live_dashboard, "~> 0.9", only: [:dev, :test]},
       {:phoenix_live_view, "~> 1.2"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
       {:postgrex, ">= 0.0.0"},
       {:simple_sat, "~> 0.1"},
       {:struct_inspect, "~> 0.1"},
-      {:telemetry_metrics, "~> 1.2"},
-      {:telemetry_poller, "~> 1.3"},
+      {:telemetry_metrics, "~> 1.2", only: [:dev, :test]},
+      {:telemetry_poller, "~> 1.3", only: [:dev, :test]},
 
       ## Dev dependencies
-      {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
+      {:esbuild, "~> 0.10", only: [:dev, :test], runtime: Mix.env() == :dev},
 
       ## Test dependencies
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
@@ -276,6 +277,13 @@ defmodule Aurora.Uix.MixProject do
       {:wallaby, "~> 0.31", only: :test, runtime: false}
     ]
   end
+
+  # The demo app of dev and test starts its repo, PubSub and endpoint; a host compiles this
+  # package in :prod, where the library starts nothing.
+  defp demo_application(application, env) when env in [:dev, :test],
+    do: Keyword.put(application, :mod, {Aurora.Uix.Application, []})
+
+  defp demo_application(application, _env), do: application
 
   defp elixirc_paths(:test), do: ["lib", "test/support/"]
   defp elixirc_paths(_), do: ["lib"]
