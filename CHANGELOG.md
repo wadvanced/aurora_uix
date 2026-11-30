@@ -9,33 +9,49 @@ leaves out, a custom action sends the delete event of a default action the layou
 controls send filter events for a field the index does not offer as a filter, or the application
 uses a dependency the package no longer brings.
 
+### Security
+
+Advisory [GHSA-527q-522x-79x4](https://github.com/wadvanced/aurora_uix/security/advisories/GHSA-527q-522x-79x4).
+Every release from 0.1.0 through 0.1.7, and 0.2.0, with their release candidates, is affected;
+0.1.8 and 0.2.1 fix it.
+
+- **Code evaluated from the client**: the Index LiveView (and, in 0.1.0, the Show LiveView) passed the
+  `get_function` and `delete_function` strings of a one-to-many child `"delete"` event to
+  `Code.eval_string/1`, so any client could run code on the server. The child delete resolves its
+  context and CRUD functions from the server's configuration, and deletes a child only when the
+  list shows it: it belongs to the parent being edited and matches the list's `where`. The library
+  evaluates nothing from the client.
+- **Hidden fields read through the index filter**: the filter applied any field and any operator
+  the client sent, including `ilike` with its own pattern, so a user could read fields the index
+  does not show. The filter applies only the index's `filterable?` fields and the conditions each
+  one lists; anything else the client sends is ignored.
+- **Removed delete actions still deleted**: removing `:default_row_delete` or
+  `:default_selected_delete_all` from an index, or `:default_row_delete` from a one-to-many field,
+  only hid the button, and a client could still send the event. The event is refused.
+- **Records outside a `where` opened and deleted by id**: a record that the `where` of a resource
+  or an `index_columns` layout leaves out opened by URL and deleted from its row or through the
+  selection. Show, edit and show-edit return to the index with "Item not found", and the delete
+  does nothing. The record is read by the get function with the `where` added, so a list function
+  or action that filters more does not stop it from opening. A custom `get_function` receives the
+  `where` in its options.
+- **Unbounded routing-stack decompression**: the routing-stack query parameter was decompressed
+  without a limit; it is bounded at 64 KiB, and a malformed value yields an empty stack.
+
 ### Fixed
 
-- **One-to-many child deletion**: the child delete action resolves its context and CRUD functions
-  from the server's configuration instead of from the client, and deletes a child only when the
-  list shows it: it belongs to the parent being edited and matches the list's `where`. The
-  routing-stack query parameter is decoded with a bounded decompression.
-- **Records outside an index `where`**: a record that the `where` of a resource or an
-  `index_columns` layout leaves out no longer opens by URL (show, edit and show-edit return to the
-  index with "Item not found") and is no longer deleted from its row or through the selection.
-  The record is read by the get function with the `where` added, so a list function or action
-  that filters more does not stop it from opening. A custom `get_function` receives the `where` in
-  its options. Before, the `where` only filtered the list.
-- **Malformed client input**: a malformed page number, section tab, upload field, record-navigator
-  entry or route path is ignored instead of stopping the LiveView, and a routing stack keeps only
-  local paths.
-- **Index filter input**: the filter applies only the index's `filterable?` fields and the
-  conditions each one lists; any other field or condition sent by the client is ignored. Before,
-  the client could filter on any field with any operator, including `ilike` with its own pattern.
-- **Removed delete actions**: removing `:default_row_delete` or `:default_selected_delete_all` from
-  an index, or `:default_row_delete` from a one-to-many field, also refuses the event that
-  action sends. Before, it only hid the button, and a client could still send the event.
+- **Malformed client input**: a malformed or out-of-range page number, filter value, section tab,
+  upload or download field, toggle-all field, record-navigator entry or route path is ignored
+  instead of stopping the LiveView, and a routing stack keeps only local paths. A filter value that
+  does not fit its column matches no record. Toggle-all lists candidates only for a many-to-many or
+  multiple select of the form.
+- **Clear filters**: a text column returns to its default `contains` condition instead of `equals`.
 
 ### Changed
 
 - **Package dependencies**: `ash_postgres`, `bandit`, `esbuild`, `phoenix_live_dashboard`,
   `telemetry_metrics` and `telemetry_poller` serve only the library's own demo and test app, and are
-  no longer required by the package. The package starts no application of its own.
+  no longer required by the package; `ecto_sql` and `postgrex` come through `aurora_ctx`. The
+  package starts no application of its own and ships no demo assets.
 
 ## [0.1.7] - 2026-10-12
 
