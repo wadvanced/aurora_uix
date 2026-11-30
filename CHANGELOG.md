@@ -4,14 +4,19 @@
 
 **Maintenance release**
 
-Upgrading from 0.1.7 needs no code changes.
+Upgrading from 0.1.7 needs no code changes, unless a link opens a record that an index's `where`
+leaves out.
 
 ### Fixed
 
 - **One-to-many child deletion**: the child delete action resolves its context and CRUD functions
-  from the server's configuration instead of from the client, and deletes a child only when it
-  belongs to the parent being edited. The routing-stack query parameter is decoded with a bounded
-  decompression.
+  from the server's configuration instead of from the client, and deletes a child only when the
+  list shows it: it belongs to the parent being edited and matches the list's `where`. The
+  routing-stack query parameter is decoded with a bounded decompression.
+- **Records outside an index `where`**: a record that the `where` of a resource or an
+  `index_columns` layout leaves out no longer opens by URL (show, edit and show-edit return to the
+  index with "Item not found") and is no longer deleted from its row or through the selection.
+  Before, the `where` only filtered the list.
 
 ## [0.1.7] - 2026-10-12
 

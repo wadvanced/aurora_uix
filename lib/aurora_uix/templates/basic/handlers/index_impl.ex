@@ -43,7 +43,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
   alias Aurora.Uix.Templates.Basic.ModulesGenerator
   alias Aurora.Uix.Templates.Basic.Renderer
+  alias Aurora.Uix.Templates.Basic.Renderers.OneToMany
   alias Aurora.Uix.Templates.ThemeHelper
+  alias Aurora.Uix.TreePath
 
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
@@ -316,7 +318,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   # Deletes a child of the one-to-many list open in the form. The child resource and its CRUD
   # functions are resolved from the server's own configuration, never from the client, and the
-  # record is deleted only when it belongs to the parent currently being edited.
+  # record is deleted only when that list can reach it: it belongs to the parent being edited and
+  # matches the list's `where`.
   def auix_handle_event(
         "auix_delete_child",
         %{"id" => id, "association" => association},
@@ -324,14 +327,19 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
       )
       when action in [:edit, :show_edit] and parent != nil and is_binary(association) do
     socket =
-      with %{data: %{resource: child_resource, related_key: related_key, owner_key: owner_key}} <-
+      with %{data: %{resource: child_resource}} = field <-
              find_one_to_many_field(auix, association),
-           owner_value when owner_value != nil <- Map.get(parent, owner_key),
-           %{get_function: %Connector{} = get_fun, delete_function: %Connector{} = delete_fun} <-
-             child_parsed_opts(auix, child_resource),
+           [_ | _] = rows_where <- one_to_many_rows_where(auix, parent, field),
+           %{
+             get_function: %Connector{} = get_fun,
+             delete_function: %Connector{} = delete_fun,
+             list_function: %Connector{} = list_fun,
+             primary_key: child_primary_key
+           } <- child_parsed_opts(auix, child_resource),
            get_opts = backend_socket_opts(socket, get_fun),
-           %{} = child <- apply_get_function(get_fun, id, get_opts),
-           true <- Map.get(child, related_key) == owner_value,
+           child = apply_get_function(get_fun, id, get_opts),
+           scope = %{list_function: list_fun, primary_key: child_primary_key, where: rows_where},
+           true <- reachable?(child, scope, backend_socket_opts(socket, list_fun)),
            delete_opts = backend_socket_opts(socket, delete_fun),
            {:ok, _deleted} <- apply_delete_function(delete_fun, child, delete_opts) do
         publish_child_deleted(child)
@@ -354,17 +362,24 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{assigns: %{auix: auix, streams: _streams}} = socket
       ) do
     get_opts = backend_socket_opts(socket, auix.get_function)
-    delete_opts = backend_socket_opts(socket, auix.delete_function)
-    entity = apply_get_function(auix.get_function, id, get_opts)
-    {:ok, _} = apply_delete_function(auix.delete_function, entity, delete_opts)
-    publish_deleted(auix, [BasicHelpers.primary_key_value(entity, auix.primary_key)])
 
-    {:noreply,
-     socket
-     |> stream_delete(auix.source_key, entity)
-     |> assign_selected_states()
-     |> put_flash(:info, dt("Item deleted successfully"))
-     |> refresh_current_page()}
+    case get_reachable(socket, id, get_opts) do
+      nil ->
+        # A record the list cannot reach is not deleted; re-reading the page restores its row.
+        {:noreply, refresh_current_page(socket)}
+
+      entity ->
+        delete_opts = backend_socket_opts(socket, auix.delete_function)
+        {:ok, _} = apply_delete_function(auix.delete_function, entity, delete_opts)
+        publish_deleted(auix, [BasicHelpers.primary_key_value(entity, auix.primary_key)])
+
+        {:noreply,
+         socket
+         |> stream_delete(auix.source_key, entity)
+         |> assign_selected_states()
+         |> put_flash(:info, dt("Item deleted successfully"))
+         |> refresh_current_page()}
+    end
   end
 
   def auix_handle_event(
@@ -770,54 +785,18 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   """
   @spec apply_action(Socket.t(), map()) :: Socket.t()
   def apply_action(
-        %{assigns: %{auix: auix, live_action: :edit}} = socket,
+        %{assigns: %{auix: auix, live_action: live_action}} = socket,
         %{"id" => id} = params
-      ) do
+      )
+      when live_action in [:edit, :show, :show_edit] do
     get_opts =
       socket
       |> backend_socket_opts(auix.get_function)
       |> Keyword.put(:preload, auix.preload)
 
-    new_entity = apply_get_function(auix.get_function, id, get_opts)
-
     socket
-    |> assign_new_entity(params, new_entity)
-    |> assign_item_index()
-    |> assign_live_component()
-  end
-
-  def apply_action(
-        %{assigns: %{auix: auix, live_action: :show}} = socket,
-        %{"id" => id} = params
-      ) do
-    get_opts =
-      socket
-      |> backend_socket_opts(auix.get_function)
-      |> Keyword.put(:preload, auix.preload)
-
-    new_entity = apply_get_function(auix.get_function, id, get_opts)
-
-    socket
-    |> assign_new_entity(params, new_entity)
-    |> assign_item_index()
-    |> assign_live_component()
-  end
-
-  def apply_action(
-        %{assigns: %{auix: auix, live_action: :show_edit}} = socket,
-        %{"id" => id} = params
-      ) do
-    get_opts =
-      socket
-      |> backend_socket_opts(auix.get_function)
-      |> Keyword.put(:preload, auix.preload)
-
-    new_entity = apply_get_function(auix.get_function, id, get_opts)
-
-    socket
-    |> assign_new_entity(params, new_entity)
-    |> assign_item_index()
-    |> assign_live_component()
+    |> get_reachable(id, get_opts)
+    |> assign_record_entity(socket, params)
   end
 
   def apply_action(%{assigns: %{auix: auix, live_action: :new}} = socket, params) do
@@ -867,6 +846,97 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     auix.configurations
     |> Map.get(resource, %{})
     |> Map.get(:parsed_opts, %{})
+  end
+
+  # The `where` of the one-to-many list the form renders, built as the one-to-many renderer
+  # builds it: the parent's keys plus the `where` of the form's layout field.
+  @spec one_to_many_rows_where(map(), struct(), map()) :: list()
+  defp one_to_many_rows_where(auix, parent, %{key: key, data: data}) do
+    layout_where =
+      auix
+      |> BasicHelpers.get_layout(auix.resource_name, :form)
+      |> find_layout_field(key)
+      |> then(&(&1 && Keyword.get(&1.opts, :where)))
+
+    OneToMany.rows_where(parent, data.owner_key, data.related_key, layout_where)
+  end
+
+  @spec find_layout_field(TreePath.t() | list() | map(), atom()) :: TreePath.t() | nil
+  defp find_layout_field(%TreePath{tag: :field, name: key} = node, key), do: node
+
+  defp find_layout_field(%TreePath{inner_elements: inner_elements}, key),
+    do: find_layout_field(inner_elements, key)
+
+  defp find_layout_field(nodes, key) when is_list(nodes),
+    do: Enum.find_value(nodes, &find_layout_field(&1, key))
+
+  defp find_layout_field(_node, _key), do: nil
+
+  # Reads the record with `id` when the list can reach it: the record must be among the ones the
+  # list's own query returns, the `where` of the resource or of the layout. The filter bar and the
+  # pagination are not part of that query, since they only narrow what the user chose to see.
+  @spec get_reachable(Socket.t(), term(), keyword()) :: struct() | nil
+  defp get_reachable(%{assigns: %{auix: auix}} = socket, id, get_opts) do
+    auix.get_function
+    |> apply_get_function(id, get_opts)
+    |> reachable_entity(list_scope(auix), list_scope_opts(socket, auix))
+  end
+
+  # Tells whether `entity` is among the records the list function returns for the `where`. The
+  # entity's primary key values are added to the `where`, and the result is still matched by
+  # primary key, so a list function that ignores the `where` cannot vouch for another record.
+  @spec reachable?(struct() | nil, map(), keyword()) :: boolean()
+  defp reachable?(nil, _scope, _opts), do: false
+
+  defp reachable?(entity, %{list_function: list_function} = scope, opts) do
+    primary_keys = List.wrap(scope.primary_key)
+    key_where = Enum.map(primary_keys, &{&1, Map.get(entity, &1)})
+    entity_key = BasicHelpers.primary_key_value(entity, primary_keys)
+    query_opts = Keyword.put(opts, :where, where_conditions(scope.where) ++ key_where)
+
+    list_function
+    |> apply_list_function(query_opts)
+    |> BasicHelpers.list_entries()
+    |> Enum.any?(&(BasicHelpers.primary_key_value(&1, primary_keys) == entity_key))
+  end
+
+  @spec reachable_entity(struct() | nil, map(), keyword()) :: struct() | nil
+  defp reachable_entity(entity, scope, opts) do
+    if reachable?(entity, scope, opts), do: entity, else: nil
+  end
+
+  # The list's own query without the filter bar: the `where` `load_items/2` stored.
+  @spec list_scope(map()) :: map()
+  defp list_scope(auix) do
+    %{
+      list_function: auix.list_function_paginated,
+      primary_key: auix.primary_key,
+      where: Keyword.get(auix.load_items_options, :where)
+    }
+  end
+
+  @spec list_scope_opts(Socket.t(), map()) :: keyword()
+  defp list_scope_opts(socket, auix) do
+    socket
+    |> backend_socket_opts(auix.list_function_paginated)
+    |> Keyword.put(:paginate, %{page: 1, per_page: 1})
+  end
+
+  # A record that does not exist, or that the list cannot reach, has nothing to show or edit, so
+  # the view returns to the index.
+  @spec assign_record_entity(struct() | nil, Socket.t(), map()) :: Socket.t()
+  defp assign_record_entity(nil, %{assigns: %{auix: auix}} = socket, _params) do
+    socket
+    |> assign_auix(:entity, nil)
+    |> put_flash(:error, dt("Item not found"))
+    |> push_patch(to: "/#{auix.uri_path}")
+  end
+
+  defp assign_record_entity(entity, socket, params) do
+    socket
+    |> assign_new_entity(params, entity)
+    |> assign_item_index()
+    |> assign_live_component()
   end
 
   @spec resource_schema(map()) :: module()
@@ -1376,15 +1446,22 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     # the socket from another process.
     get_opts = backend_socket_opts(socket, auix.get_function)
     delete_opts = backend_socket_opts(socket, auix.delete_function)
+    scope = list_scope(auix)
+    scope_opts = list_scope_opts(socket, auix)
 
     get_function = auix.get_function
     delete_function = auix.delete_function
     primary_key = auix.primary_key
 
+    # A selected id can come from the client, so each one is checked against the list again.
     function =
       fn ->
         selection.selected
-        |> Enum.map(&apply_get_function(get_function, &1, get_opts))
+        |> Enum.map(fn id ->
+          get_function
+          |> apply_get_function(id, get_opts)
+          |> reachable_entity(scope, scope_opts)
+        end)
         |> Enum.flat_map(&delete_selected(&1, delete_function, delete_opts, primary_key))
       end
 

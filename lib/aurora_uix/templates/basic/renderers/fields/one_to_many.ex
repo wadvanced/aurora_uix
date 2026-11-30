@@ -150,6 +150,33 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
 
   defp apply_option(assigns, _opt), do: assigns
 
+  @doc """
+  Builds the `where` of the rows of a one-to-many list: the parent's owner key values on the
+  child's related keys, followed by `custom_where`.
+
+  ## Parameters
+  - `parent` (struct() | nil) - The parent record.
+  - `owner_key` (atom() | list()) - The parent's fields the children refer to.
+  - `related_key` (atom() | list()) - The child's fields that hold the parent's values.
+  - `custom_where` (term() | nil) - The `where` of the layout field.
+
+  ## Returns
+  list() - The conditions, or `[]` when the parent has no value for its owner key.
+  """
+  @spec rows_where(struct() | nil, atom() | list(), atom() | list(), term() | nil) :: list()
+  def rows_where(nil, _owner_key, _related_key, _custom_where), do: []
+
+  def rows_where(parent, owner_key, related_key, custom_where) do
+    owner_values = owner_key |> List.wrap() |> Enum.map(&Map.get(parent, &1))
+
+    key_where =
+      if Enum.any?(owner_values, &is_nil/1),
+        do: [],
+        else: merge_keys(owner_values, related_key)
+
+    if key_where == [], do: [], else: merge_custom_where(key_where, custom_where)
+  end
+
   @spec maybe_apply_where(map()) :: map()
   defp maybe_apply_where(
          %{
@@ -157,26 +184,20 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
            field: field
          } = assigns
        ) do
-    owner_keys = Enum.map(auix.primary_key, &Map.get(entity, &1))
+    {custom_where, query_opts} = Keyword.pop(query_opts, :where)
 
-    if Enum.any?(owner_keys, &is_nil/1) do
-      assigns
-    else
-      {custom_where, query_opts} = Keyword.pop(query_opts, :where)
-      list_function = association.related_parsed_opts.list_function
-      socket_opts = BasicHelpers.backend_socket_opts(assigns, list_function)
+    case rows_where(entity, auix.primary_key, association.related_key, custom_where) do
+      [] ->
+        assigns
 
-      owner_keys
-      |> merge_keys(association.related_key)
-      |> merge_custom_where(custom_where)
-      |> then(
-        &apply_list_function(
-          list_function,
-          [{:where, &1} | query_opts] ++ socket_opts
-        )
-      )
-      |> BasicHelpers.list_entries()
-      |> then(&put_in(assigns, [:auix, :entity, Access.key!(field.key)], &1))
+      where ->
+        list_function = association.related_parsed_opts.list_function
+        socket_opts = BasicHelpers.backend_socket_opts(assigns, list_function)
+
+        list_function
+        |> apply_list_function([{:where, where} | query_opts] ++ socket_opts)
+        |> BasicHelpers.list_entries()
+        |> then(&put_in(assigns, [:auix, :entity, Access.key!(field.key)], &1))
     end
   end
 

@@ -4,6 +4,7 @@ defmodule Aurora.UixWeb.Test.WhereLayoutTest do
 
   alias Aurora.Uix.Guides.Inventory
   alias Aurora.Uix.Guides.Inventory.Product
+  alias Aurora.Uix.Repo
 
   @test_references [
     "Item test_order-05",
@@ -34,16 +35,42 @@ defmodule Aurora.UixWeb.Test.WhereLayoutTest do
     )
   end
 
-  test "Test UI default order", %{conn: conn} do
+  test "the layout where bounds the list and what opens and deletes", %{conn: conn} do
     delete_all_inventory_data()
     create_sample_products(20, :test_order)
 
-    {:ok, _view, html} = live(conn, "/where-layout-products")
+    {:ok, view, html} = live(conn, "/where-layout-products")
     assert html =~ "Listing Products"
 
     assert html
            |> LazyHTML.from_document()
            |> LazyHTML.query("table tbody tr td:nth-of-type(4)")
            |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == @test_references
+
+    outside = Repo.get_by!(Product, reference: "item_test_order-01")
+    inside = Repo.get_by!(Product, reference: "item_test_order-07")
+
+    # A record the layout `where` leaves out does not open by URL.
+    for action <- ["show", "edit", "show-edit"] do
+      assert {:error,
+              {:live_redirect,
+               %{to: "/where-layout-products", flash: %{"error" => "Item not found"}}}} =
+               live(conn, "/where-layout-products/#{outside.id}/#{action}")
+    end
+
+    # Nor is it deleted, by its row event or through the selection.
+    render_click(view, "delete", %{"id" => to_string(outside.id)})
+    assert Repo.get(Product, outside.id)
+
+    render_change(view, "index-layout-change", %{"_target" => ["selected_check__#{outside.id}"]})
+    render_click(view, "selected-delete_all", %{})
+    render_async(view, 1000)
+    assert Repo.get(Product, outside.id)
+
+    # A record in the list opens and deletes.
+    assert {:ok, _show_view, _html} = live(conn, "/where-layout-products/#{inside.id}/show")
+
+    render_click(view, "delete", %{"id" => to_string(inside.id)})
+    refute Repo.get(Product, inside.id)
   end
 end

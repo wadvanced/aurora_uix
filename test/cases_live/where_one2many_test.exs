@@ -52,18 +52,21 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
            |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == expected_result
   end
 
-  test "a one-to-many child delete ignores client functions and other parents' records", %{
+  test "a one-to-many child delete ignores client functions and records its list leaves out", %{
     conn: conn
   } do
     delete_all_inventory_data()
     Process.register(self(), :auix_delete_probe)
 
-    [{_owner_key, owner}] = create_sample_products_with_transactions(1, 1, :owner)
+    # Quantities 2, 4, 6, 8 and 10; the layout lists the ones between 8 and 16.
+    [{_owner_key, owner}] = create_sample_products_with_transactions(1, 5, :owner)
     [{_other_key, other}] = create_sample_products_with_transactions(1, 1, :other)
 
-    owner_txns = Inventory.list_product_transactions(where: [product_id: owner.id])
+    owner_txns = Inventory.list_product_transactions(where: [product_id: owner.id, quantity: 8])
+    hidden_txns = Inventory.list_product_transactions(where: [product_id: owner.id, quantity: 2])
     other_txns = Inventory.list_product_transactions(where: [product_id: other.id])
     owner_txn = List.first(owner_txns)
+    hidden_txn = List.first(hidden_txns)
     other_txn = List.first(other_txns)
 
     {:ok, view, _html} = live(conn, "/where-one_to_many-products/#{owner.id}/edit")
@@ -95,7 +98,15 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
 
     assert Repo.get(ProductTransaction, other_txn.id)
 
-    # The child of the parent being edited still deletes.
+    # A child of the edited parent that the layout `where` leaves out deletes nothing.
+    render_click(view, "auix_delete_child", %{
+      "id" => hidden_txn.id,
+      "association" => "product_transactions"
+    })
+
+    assert Repo.get(ProductTransaction, hidden_txn.id)
+
+    # A listed child of the parent being edited still deletes.
     render_click(view, "auix_delete_child", %{
       "id" => owner_txn.id,
       "association" => "product_transactions"

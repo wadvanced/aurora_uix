@@ -572,6 +572,9 @@ auix_resource_metadata :product, schema: MyApp.Product do
 end
 ```
 
+A row is deleted only when the list would show it: it belongs to the parent being edited and
+matches the `where`.
+
 ## Related guides
 
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub, including a [field options reference table](../customization/customization.md#6-field--resource-options-reference)
