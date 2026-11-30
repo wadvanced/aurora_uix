@@ -16,7 +16,9 @@ leaves out.
 - **Records outside an index `where`**: a record that the `where` of a resource or an
   `index_columns` layout leaves out no longer opens by URL (show, edit and show-edit return to the
   index with "Item not found") and is no longer deleted from its row or through the selection.
-  Before, the `where` only filtered the list.
+  The record is read by the get function with the `where` added, so a list function or action
+  that filters more does not stop it from opening. A custom `get_function` receives the `where` in
+  its options. Before, the `where` only filtered the list.
 
 ## [0.1.7] - 2026-10-12
 

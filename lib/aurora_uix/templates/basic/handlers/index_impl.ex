@@ -872,15 +872,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   defp find_layout_field(_node, _key), do: nil
 
-  # Reads the record with `id` when the list can reach it: the record must be among the ones the
-  # list's own query returns, the `where` of the resource or of the layout. The filter bar and the
-  # pagination are not part of that query, since they only narrow what the user chose to see.
+  # Reads the record with `id` through the get function, within the `where` of the resource or of
+  # the layout. The get function stays the authority for reading one record, so the list
+  # function's own filter does not apply; neither do the filter bar and the pagination, since they
+  # only narrow what the user chose to see.
   @spec get_reachable(Socket.t(), term(), keyword()) :: struct() | nil
-  defp get_reachable(%{assigns: %{auix: auix}} = socket, id, get_opts) do
-    auix.get_function
-    |> apply_get_function(id, get_opts)
-    |> reachable_entity(list_scope(auix), list_scope_opts(socket, auix))
-  end
+  defp get_reachable(%{assigns: %{auix: auix}}, id, get_opts),
+    do: apply_get_function(auix.get_function, id, reachable_opts(auix, get_opts))
 
   # Tells whether `entity` is among the records the list function returns for the `where`. The
   # entity's primary key values are added to the `where`, and the result is still matched by
@@ -900,26 +898,14 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     |> Enum.any?(&(BasicHelpers.primary_key_value(&1, primary_keys) == entity_key))
   end
 
-  @spec reachable_entity(struct() | nil, map(), keyword()) :: struct() | nil
-  defp reachable_entity(entity, scope, opts) do
-    if reachable?(entity, scope, opts), do: entity, else: nil
-  end
-
-  # The list's own query without the filter bar: the `where` `load_items/2` stored.
-  @spec list_scope(map()) :: map()
-  defp list_scope(auix) do
-    %{
-      list_function: auix.list_function_paginated,
-      primary_key: auix.primary_key,
-      where: Keyword.get(auix.load_items_options, :where)
-    }
-  end
-
-  @spec list_scope_opts(Socket.t(), map()) :: keyword()
-  defp list_scope_opts(socket, auix) do
-    socket
-    |> backend_socket_opts(auix.list_function_paginated)
-    |> Keyword.put(:paginate, %{page: 1, per_page: 1})
+  # The get options bounded by the list's `where` without the filter bar: the one `load_items/2`
+  # stored.
+  @spec reachable_opts(map(), keyword()) :: keyword()
+  defp reachable_opts(auix, get_opts) do
+    case auix.load_items_options |> Keyword.get(:where) |> where_conditions() do
+      [] -> get_opts
+      where -> Keyword.put(get_opts, :where, where)
+    end
   end
 
   # A record that does not exist, or that the list cannot reach, has nothing to show or edit, so
@@ -1444,24 +1430,18 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp assign_async_delete_all(%{assigns: %{auix: %{selection: selection} = auix}} = socket) do
     # Capture per-connector opts BEFORE start_async — the spawned task must not access
     # the socket from another process.
-    get_opts = backend_socket_opts(socket, auix.get_function)
+    get_opts = reachable_opts(auix, backend_socket_opts(socket, auix.get_function))
     delete_opts = backend_socket_opts(socket, auix.delete_function)
-    scope = list_scope(auix)
-    scope_opts = list_scope_opts(socket, auix)
 
     get_function = auix.get_function
     delete_function = auix.delete_function
     primary_key = auix.primary_key
 
-    # A selected id can come from the client, so each one is checked against the list again.
+    # A selected id can come from the client, so each one is read within the list's `where` again.
     function =
       fn ->
         selection.selected
-        |> Enum.map(fn id ->
-          get_function
-          |> apply_get_function(id, get_opts)
-          |> reachable_entity(scope, scope_opts)
-        end)
+        |> Enum.map(&apply_get_function(get_function, &1, get_opts))
         |> Enum.flat_map(&delete_selected(&1, delete_function, delete_opts, primary_key))
       end
 

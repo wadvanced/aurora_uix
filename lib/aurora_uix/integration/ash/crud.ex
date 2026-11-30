@@ -58,6 +58,8 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   alias Aurora.Uix.Integration.Ash.CrudSpec
   alias Aurora.Uix.Integration.Ash.QueryParser
 
+  require Ash.Query
+
   @doc """
   Lists resources from an Ash action with optional query parameters.
 
@@ -225,12 +227,15 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   - `crud_spec` (CrudSpec.t()) - The CrudSpec containing resource and action configuration.
   - `id` (term()) - The resource identifier.
   - `opts` (keyword()) - Query options:
-    * `:actor` (term()) - Actor forwarded to `Ash.get/3` and `Ash.load/3`.
+    * `:actor` (term()) - Actor forwarded to the read.
     * `:preload` (term()) - Associations to load.
+    * `:where` (list()) - Filter clauses the record must also match, applied on the same read
+      action.
 
   ## Returns
 
-  struct() | nil - The matching resource or `nil` if not found or error occurs.
+  struct() | nil - The matching resource or `nil` if not found, left out by `:where` or an error
+  occurs.
 
   ## Examples
 
@@ -244,15 +249,24 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   @impl true
   @spec get(CrudSpec.t(), term(), keyword()) :: struct() | nil
   def get(%CrudSpec{action: %{name: action_name}} = crud_spec, id, opts) do
-    parsed_opts =
-      Keyword.merge(
-        [action: action_name, load: Keyword.get(opts, :preload, [])],
-        actor_opt(opts)
-      )
+    preload = Keyword.get(opts, :preload, [])
 
-    case Ash.get(crud_spec.resource, id, parsed_opts) do
+    result =
+      case Keyword.get(opts, :where, []) do
+        [] ->
+          Ash.get(
+            crud_spec.resource,
+            id,
+            Keyword.merge([action: action_name, load: preload], actor_opt(opts))
+          )
+
+        where ->
+          get_where(crud_spec, id, [where: where, preload: preload], actor_opt(opts))
+      end
+
+    case result do
       {:ok, item} -> item
-      {:error, _} -> nil
+      _error -> nil
     end
   end
 
@@ -520,6 +534,19 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
     case Keyword.get(opts, :actor) do
       nil -> []
       actor -> [actor: actor]
+    end
+  end
+
+  # `Ash.get/3` takes no filter, so the read runs its key filter and `:where` on one query.
+  @spec get_where(CrudSpec.t(), term(), keyword(), keyword()) ::
+          {:ok, struct() | nil} | {:error, term()}
+  defp get_where(%CrudSpec{resource: resource, action: %{name: action_name}}, id, opts, actor_opt) do
+    with {:ok, key_filter} <- Ash.Filter.get_filter(resource, id) do
+      resource
+      |> Ash.Query.for_read(action_name, %{}, actor_opt)
+      |> Ash.Query.filter(^key_filter)
+      |> QueryParser.parse(opts)
+      |> Ash.read_one(actor_opt)
     end
   end
 

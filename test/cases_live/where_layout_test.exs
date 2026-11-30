@@ -10,18 +10,14 @@ defmodule Aurora.UixWeb.Test.WhereLayoutTest do
     "Item test_order-05",
     "Item test_order-06",
     "Item test_order-07",
-    "Item test_order-08",
-    "Item test_order-09",
-    "Item test_order-10",
-    "Item test_order-11",
-    "Item test_order-12",
-    "Item test_order-13"
+    "Item test_order-08"
   ]
 
   auix_resource_metadata(:product,
     context: Inventory,
     schema: Product,
-    order_by: :reference
+    order_by: :reference,
+    list_function_paginated: &__MODULE__.list_products_before_09/1
   )
 
   # When you define a link in a test, add a line to test/support/app_web/routes.ex
@@ -72,5 +68,24 @@ defmodule Aurora.UixWeb.Test.WhereLayoutTest do
 
     render_click(view, "delete", %{"id" => to_string(inside.id)})
     refute Repo.get(Product, inside.id)
+
+    # The list function leaves `item_test_order-09` and later out, but only the `where` bounds what
+    # the get function opens.
+    unlisted = Repo.get_by!(Product, reference: "item_test_order-09")
+    {:ok, index_view, _html} = live(conn, "/where-layout-products")
+    refute has_element?(index_view, "tr[id*='#{unlisted.id}']")
+
+    assert {:ok, show_view, _html} = live(conn, "/where-layout-products/#{unlisted.id}/show")
+    assert render(show_view) =~ "item_test_order-09"
+  end
+
+  @doc false
+  @spec list_products_before_09(keyword()) :: Aurora.Ctx.Pagination.t()
+  def list_products_before_09(opts) do
+    opts
+    |> Keyword.update(:where, [{:reference, :lt, "item_test_order-09"}], fn where ->
+      [{:reference, :lt, "item_test_order-09"} | List.wrap(where)]
+    end)
+    |> Inventory.list_products_paginated()
   end
 end
