@@ -487,6 +487,47 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   @doc """
+  Tells whether `path` stays on this site: it starts with one `/` and is not protocol-relative.
+  A path sent by the client is checked with it before the view navigates there.
+
+  ## Parameters
+
+  - `path` (term()) - The path to check.
+
+  ## Returns
+
+  boolean() - `true` for a local path such as `/products/1/show`.
+  """
+  @spec local_path?(term()) :: boolean()
+  def local_path?("//" <> _rest), do: false
+  def local_path?("/\\" <> _rest), do: false
+  def local_path?("/" <> _rest), do: true
+  def local_path?(_path), do: false
+
+  @doc """
+  Reads a page number sent by the client, in an event or in the URL.
+
+  ## Parameters
+
+  - `page` (term()) - The page, such as `"3"`.
+
+  ## Returns
+
+  pos_integer() | nil - The page, or `nil` when it is not a whole number of at least `1`.
+  """
+  @spec page_number(term()) :: pos_integer() | nil
+  def page_number(page) when is_integer(page) and page > 0, do: page
+
+  def page_number(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {number, ""} when number > 0 -> number
+      _invalid -> nil
+    end
+  end
+
+  def page_number(_page), do: nil
+
+  @doc """
   Assigns a layout option to the socket's assigns using the LayoutOptions module.
 
   Retrieves the option value using `LayoutOptions.get/2`. If the option is not found, assigns the
@@ -1547,7 +1588,7 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
          {:ok, %{"values" => values}} when is_list(values) <- Jason.decode(json) do
       values
       |> Enum.map(&%{path: &1["path"], type: stack_type(&1["type"])})
-      |> Enum.reject(&(&1.type == nil))
+      |> Enum.reject(&(&1.type == nil or not local_path?(&1.path)))
       |> Stack.new()
     else
       _malformed -> Stack.new([])

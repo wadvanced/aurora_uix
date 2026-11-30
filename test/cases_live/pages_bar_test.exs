@@ -36,6 +36,17 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
 
     assert has_element?(view, "div[name='auix-pages_bar-products']")
 
+    # Malformed input from the client is ignored instead of crashing the view.
+    {:ok, bad_page, _html} = live(conn, "/pages-bar-products?page=x")
+    assert has_element?(bad_page, "div[name='auix-pages_bar-products']")
+
+    assert is_binary(
+             render_click(view, "auix_route_forward", %{
+               "route_type" => "navigate",
+               "route_path" => "//elsewhere.example"
+             })
+           )
+
     assert html
            |> LazyHTML.from_document()
            |> LazyHTML.query("#auix-table-pages-bar-products-index tr")

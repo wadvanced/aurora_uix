@@ -173,6 +173,13 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest do
 
       assert has_element?(view, ".auix-upload-entry")
 
+      # A field the form has no upload for cancels nothing, instead of crashing the view.
+      view
+      |> element("button[phx-click='auix_cancel_upload']")
+      |> render_click(%{"field" => "not_an_upload"})
+
+      assert has_element?(view, ".auix-upload-entry")
+
       view
       |> element("button[phx-click='auix_cancel_upload']")
       |> render_click()

@@ -187,6 +187,7 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
                 "#auix-product-show-modal-content .auix-record-navigator-bar:nth-of-type(1) a:nth-of-type(2) .hero-chevron-right"
               )
     )
+    |> tap(&render_click(&1, "read_indexed_entry", %{"page" => "x", "index" => "4"}))
     |> element(
       "#auix-product-show-modal-content .auix-record-navigator-bar:nth-of-type(1) a:nth-of-type(2)[phx-value-index='4'][phx-value-page='1']"
     )
@@ -196,6 +197,24 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
              view,
              "input[id^='auix-field-product-reference-'][id$='--#{product_5_id}--show'][value='item_test-0005']"
            )
+
+    # A routing stack comes from the client: an entry that leaves the site is dropped, so the
+    # way back falls to the index.
+    foreign_stack =
+      %{values: [%{type: "navigate", path: "//elsewhere.example/x"}]}
+      |> Jason.encode!()
+      |> :zlib.compress()
+      |> Base.encode64()
+      |> URI.encode_www_form()
+
+    {:ok, forwarded, _html} =
+      live(
+        conn,
+        "/record-navigation-products/#{product_4_id}/show?routing_stack=" <> foreign_stack
+      )
+
+    render_click(forwarded, "auix_route_back", %{})
+    assert {"/record-navigation-products" <> _, _flash} = assert_redirect(forwarded)
   end
 
   test "Test next record in next page", %{conn: conn} do

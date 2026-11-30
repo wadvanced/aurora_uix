@@ -394,7 +394,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"route_type" => "navigate", "route_path" => path},
         socket
       ) do
-    {:noreply, auix_route_forward(socket, to: path)}
+    if BasicHelpers.local_path?(path),
+      do: {:noreply, auix_route_forward(socket, to: path)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event(
@@ -402,7 +404,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"route_type" => "patch", "route_path" => path},
         socket
       ) do
-    {:noreply, auix_route_forward(socket, patch: path)}
+    if BasicHelpers.local_path?(path),
+      do: {:noreply, auix_route_forward(socket, patch: path)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event("auix_route_back", _params, socket) do
@@ -649,28 +653,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"page" => new_page, "index" => index},
         socket
       ) do
-    int_new_page = String.to_integer(new_page)
-    int_index = String.to_integer(index)
-
-    %{assigns: %{auix: %{primary_keys: primary_keys, uri_path: uri_path}}} =
-      new_socket = load_page(socket, int_new_page)
-
-    case Map.get(primary_keys, int_index) do
-      nil ->
-        {:noreply, new_socket}
-
-      id ->
-        found_id =
-          id
-          |> List.first()
-          |> elem(1)
-
-        live_action_suffix = get_live_action_suffix(socket)
-
-        {:noreply,
-         push_patch(new_socket,
-           to: "/#{uri_path}/#{found_id}/#{live_action_suffix}"
-         )}
+    with int_new_page when is_integer(int_new_page) <- BasicHelpers.page_number(new_page),
+         {int_index, ""} <- index |> to_string() |> Integer.parse() do
+      read_indexed_entry(socket, int_new_page, int_index)
+    else
+      _invalid -> {:noreply, socket}
     end
   end
 
@@ -819,8 +806,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   end
 
   def apply_action(%{assigns: %{live_action: :index}} = socket, %{"page" => page}) do
-    page = String.to_integer(page)
-    paginate(socket, page, nil)
+    case BasicHelpers.page_number(page) do
+      nil -> assign_auix(socket, :entity, nil)
+      page -> paginate(socket, page, nil)
+    end
   end
 
   def apply_action(%{assigns: %{live_action: :index}} = socket, _params) do
@@ -851,6 +840,31 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     auix.configurations
     |> Map.get(resource, %{})
     |> Map.get(:parsed_opts, %{})
+  end
+
+  # Moves to the record at `int_index` of page `int_new_page`, as the record navigator asks.
+  @spec read_indexed_entry(Socket.t(), pos_integer(), integer()) :: {:noreply, Socket.t()}
+  defp read_indexed_entry(socket, int_new_page, int_index) do
+    %{assigns: %{auix: %{primary_keys: primary_keys, uri_path: uri_path}}} =
+      new_socket = load_page(socket, int_new_page)
+
+    case Map.get(primary_keys, int_index) do
+      nil ->
+        {:noreply, new_socket}
+
+      id ->
+        found_id =
+          id
+          |> List.first()
+          |> elem(1)
+
+        live_action_suffix = get_live_action_suffix(socket)
+
+        {:noreply,
+         push_patch(new_socket,
+           to: "/#{uri_path}/#{found_id}/#{live_action_suffix}"
+         )}
+    end
   end
 
   # The `where` of the one-to-many list the form renders, built as the one-to-many renderer
@@ -1040,10 +1054,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   @spec prepare_initial_pagination(Socket.t(), map()) :: Socket.t()
   defp prepare_initial_pagination(%{assigns: %{auix: auix}} = socket, params) do
-    initial_page =
-      params
-      |> Map.get("page", "1")
-      |> String.to_integer()
+    initial_page = params |> Map.get("page") |> BasicHelpers.page_number() || 1
 
     per_page =
       if auix.layout_options.pagination_disabled?,

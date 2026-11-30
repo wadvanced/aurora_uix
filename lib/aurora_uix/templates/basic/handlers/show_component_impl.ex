@@ -135,11 +135,14 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
           {:noreply, Socket.t()}
 
   def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket) do
-    %{"sections_id" => sections_id, "tab_id" => tab_id} = Jason.decode!(sections_tab_id)
+    case Jason.decode(sections_tab_id) do
+      {:ok, %{"sections_id" => sections_id, "tab_id" => tab_id}} ->
+        socket = Phoenix.LiveView.clear_flash(socket)
+        {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
 
-    socket = Phoenix.LiveView.clear_flash(socket)
-
-    {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
+      _malformed ->
+        {:noreply, socket}
+    end
   end
 
   def auix_handle_event("auix_download_upload", %{"field" => field}, socket) do
