@@ -35,7 +35,9 @@ defmodule Aurora.UixWeb.Test.SelectedBulkActionTest do
   auix_create_ui do
     index_columns(:product, [:reference, :name, :inactive],
       handler_module: Aurora.UixWeb.SelectedBulkActionIndexHandler,
-      add_selected_action: {:deactivate_selected, &__MODULE__.deactivate_selected/1}
+      add_selected_action: {:deactivate_selected, &__MODULE__.deactivate_selected/1},
+      remove_row_action: :default_row_delete,
+      remove_selected_action: :default_selected_delete_all
     )
   end
 
@@ -63,6 +65,19 @@ defmodule Aurora.UixWeb.Test.SelectedBulkActionTest do
     select_row(view, second.id)
 
     assert has_element?(view, @control, "Deactivate selected")
+
+    # The layout removed both default deletes; their events, which a client can still send,
+    # delete nothing.
+    refute has_element?(view, "a[name='auix-delete-product']")
+    refute has_element?(view, "button", "Delete selected")
+
+    render_click(view, "selected-delete_all", %{})
+    render_async(view)
+    render_click(view, "delete", %{"id" => to_string(third.id)})
+
+    assert Inventory.get_product(first.id)
+    assert Inventory.get_product(second.id)
+    assert Inventory.get_product(third.id)
 
     view |> element(@control) |> render_click()
 

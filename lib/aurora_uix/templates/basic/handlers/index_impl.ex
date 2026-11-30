@@ -319,7 +319,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   # Deletes a child of the one-to-many list open in the form. The child resource and its CRUD
   # functions are resolved from the server's own configuration, never from the client, and the
   # record is deleted only when that list can reach it: it belongs to the parent being edited and
-  # matches the list's `where`.
+  # matches the list's `where`. A field whose layout removed the row delete deletes nothing.
   def auix_handle_event(
         "auix_delete_child",
         %{"id" => id, "association" => association},
@@ -329,7 +329,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     socket =
       with %{data: %{resource: child_resource}} = field <-
              find_one_to_many_field(auix, association),
-           [_ | _] = rows_where <- one_to_many_rows_where(auix, parent, field),
+           layout_field = one_to_many_layout_field(auix, field),
+           true <- child_row_delete?(layout_field),
+           [_ | _] = rows_where <- one_to_many_rows_where(layout_field, parent, field),
            %{
              get_function: %Connector{} = get_fun,
              delete_function: %Connector{} = delete_fun,
@@ -363,9 +365,14 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
       ) do
     get_opts = backend_socket_opts(socket, auix.get_function)
 
-    case get_reachable(socket, id, get_opts) do
+    entity =
+      if action?(auix, :index_row_actions, :default_row_delete),
+        do: get_reachable(socket, id, get_opts)
+
+    case entity do
       nil ->
-        # A record the list cannot reach is not deleted; re-reading the page restores its row.
+        # A record the list cannot reach, or a layout without the row delete, deletes nothing;
+        # re-reading the page restores the row.
         {:noreply, refresh_current_page(socket)}
 
       entity ->
@@ -575,8 +582,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     {:noreply, cancel_async(socket, :auix_selection_toggle_all, :cancel)}
   end
 
-  def auix_handle_event("selected-delete_all", _params, socket) do
-    {:noreply, assign_async_delete_all(socket)}
+  # Removing the action from the layout also refuses its event, which a client can still send.
+  def auix_handle_event("selected-delete_all", _params, %{assigns: %{auix: auix}} = socket) do
+    if action?(auix, :index_selected_actions, :default_selected_delete_all),
+      do: {:noreply, assign_async_delete_all(socket)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event(
@@ -850,16 +860,33 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   # The `where` of the one-to-many list the form renders, built as the one-to-many renderer
   # builds it: the parent's keys plus the `where` of the form's layout field.
-  @spec one_to_many_rows_where(map(), struct(), map()) :: list()
-  defp one_to_many_rows_where(auix, parent, %{key: key, data: data}) do
-    layout_where =
-      auix
-      |> BasicHelpers.get_layout(auix.resource_name, :form)
-      |> find_layout_field(key)
-      |> then(&(&1 && Keyword.get(&1.opts, :where)))
-
+  @spec one_to_many_rows_where(TreePath.t() | nil, struct(), map()) :: list()
+  defp one_to_many_rows_where(layout_field, parent, %{data: data}) do
+    layout_where = layout_field && Keyword.get(layout_field.opts, :where)
     OneToMany.rows_where(parent, data.owner_key, data.related_key, layout_where)
   end
+
+  # The node of the one-to-many field in the form layout, holding its `where` and its actions.
+  @spec one_to_many_layout_field(map(), map()) :: TreePath.t() | nil
+  defp one_to_many_layout_field(auix, %{key: key}) do
+    auix
+    |> BasicHelpers.get_layout(auix.resource_name, :form)
+    |> find_layout_field(key)
+  end
+
+  # Removing the row delete action from the field's layout also refuses the event, which a client
+  # can still send.
+  @spec child_row_delete?(TreePath.t() | nil) :: boolean()
+  defp child_row_delete?(nil), do: true
+
+  defp child_row_delete?(%TreePath{opts: opts}),
+    do: {:remove_row_action, :default_row_delete} not in opts
+
+  # Whether the layout, or a handler, kept the action `name` in `group`. A replaced action keeps
+  # its name; a removed one is gone.
+  @spec action?(map(), atom(), atom()) :: boolean()
+  defp action?(auix, group, name),
+    do: auix |> Map.get(group, []) |> Enum.any?(&(&1.name == name))
 
   @spec find_layout_field(TreePath.t() | list() | map(), atom()) :: TreePath.t() | nil
   defp find_layout_field(%TreePath{tag: :field, name: key} = node, key), do: node

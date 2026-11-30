@@ -72,6 +72,7 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUIActionsTest do
         product_transactions: [
           add_header_action: {:custom_action, &__MODULE__.custom_new_child/1},
           replace_row_action: {:default_row_edit, &__MODULE__.custom_edit_row_action/1},
+          remove_row_action: :default_row_delete,
           add_footer_action:
             {:custom_footer_second_action, &__MODULE__.custom_footer_second_action/1},
           insert_footer_action: {:custom_footer_action, &__MODULE__.custom_footer_action/1}
@@ -113,7 +114,7 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUIActionsTest do
       |> elem(1)
       |> Map.get(:id)
 
-    {:ok, _view, html} =
+    {:ok, view, html} =
       live(conn, "/association-one_to_many-actions-products/#{product_id}/edit")
 
     assert html
@@ -121,9 +122,18 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUIActionsTest do
            |> LazyHTML.query("div[name='auix-one_to_many-product'] tbody tr:nth-of-type(1) a")
            |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == [
              "",
-             "Custom edit",
-             ""
+             "Custom edit"
            ]
+
+    # The layout removed the row delete; its event, which a client can still send, deletes nothing.
+    [transaction | _] = Inventory.list_product_transactions(where: [product_id: product_id])
+
+    render_click(view, "auix_delete_child", %{
+      "id" => transaction.id,
+      "association" => "product_transactions"
+    })
+
+    assert Inventory.get_product_transaction(transaction.id)
   end
 
   test "Test footer actions", %{conn: conn} do
