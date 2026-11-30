@@ -35,7 +35,10 @@ defmodule Aurora.Uix.MixProject do
           ~r"/aurora_uix_web*",
           ~r"/aurora_uix/guides/*",
           ~r"/aurora_uix/repo\.ex$",
-          ~r"/aurora_uix/application\.ex$"
+          ~r"/aurora_uix/application\.ex$",
+          ~r"^assets/js/app\.js$",
+          ~r"^priv/static/css/.*-[0-9a-f]{32}\.css",
+          ~r"\.gz$"
         ]
       ],
 
@@ -241,7 +244,6 @@ defmodule Aurora.Uix.MixProject do
       {:accessible, "~> 0.3"},
       {:bandit, "~> 1.12", only: [:dev, :test]},
       {:css_parser, "~> 0.1"},
-      {:ecto_sql, "~> 3.14"},
       {:gettext, "~> 1.0"},
       {:heroicons,
        github: "tailwindlabs/heroicons",
@@ -258,7 +260,6 @@ defmodule Aurora.Uix.MixProject do
       {:phoenix_live_dashboard, "~> 0.9", only: [:dev, :test]},
       {:phoenix_live_view, "~> 1.2"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
-      {:postgrex, ">= 0.0.0"},
       {:simple_sat, "~> 0.1"},
       {:struct_inspect, "~> 0.1"},
       {:telemetry_metrics, "~> 1.2", only: [:dev, :test]},
