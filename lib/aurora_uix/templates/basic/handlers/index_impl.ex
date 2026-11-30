@@ -425,12 +425,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         _params,
         %{assigns: %{auix: %{filters: filters}}} = socket
       ) do
-    {:noreply,
-     filters
-     |> Enum.reduce(socket, fn {key, _filter}, acc_socket ->
-       update_filter(acc_socket, key, %{condition: :eq, from: nil, to: nil})
-     end)
-     |> assign_filters_selected_count()}
+    filters =
+      Map.new(filters, fn {key, filter} ->
+        {key, Filter.change(filter, %{condition: :eq, from: nil, to: nil})}
+      end)
+
+    {:noreply, socket |> put_filters(filters) |> assign_filters_selected_count()}
   end
 
   def auix_handle_event(
@@ -494,12 +494,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"_target" => ["filter_condition__" <> filter_key = condition_key]} = params,
         socket
       ) do
-    socket =
-      update_filter(socket, filter_key, %{
-        condition: params |> Map.get(condition_key) |> String.to_existing_atom()
-      })
-
-    {:noreply, socket}
+    {:noreply, update_filter(socket, filter_key, %{condition: Map.get(params, condition_key)})}
   end
 
   def auix_handle_event(
@@ -1510,19 +1505,48 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   end
 
   @spec update_filter(Socket.t(), binary(), map()) :: Socket.t()
-  defp update_filter(%{assigns: %{auix: %{filters: filters}}} = socket, filter_key, attrs) do
+  # The key and the condition come from the client, so only a filter the index offers, a
+  # `filterable?` index field, is changed, and only to one of that field's conditions. Anything
+  # else is ignored, and no atom is built from the client's strings.
+  defp update_filter(%{assigns: %{auix: %{filters: filters} = auix}} = socket, filter_key, attrs) do
     filter_key = String.replace(filter_key, ~r/--\w+--/, "")
 
-    filters =
-      filters
-      |> Map.get(filter_key, Filter.new(filter_key))
-      |> Filter.change(attrs)
-      |> then(&Map.put(filters, filter_key, &1))
+    with %{} = field <- filterable_field(auix, filter_key),
+         %Filter{} = filter <- Map.get(filters, filter_key),
+         {:ok, attrs} <- filter_attrs(field, attrs) do
+      put_filters(socket, Map.put(filters, filter_key, Filter.change(filter, attrs)))
+    else
+      _refused -> socket
+    end
+  end
 
+  @spec put_filters(Socket.t(), map()) :: Socket.t()
+  defp put_filters(socket, filters) do
     socket
     |> put_in([Access.key!(:assigns), :auix, :filters], filters)
     |> assign_auix(:index_layout_form, to_form(filters))
   end
+
+  @spec filterable_field(map(), binary()) :: map() | nil
+  defp filterable_field(auix, key),
+    do: Enum.find(auix.index_fields, &(&1.filterable? and to_string(&1.key) == key))
+
+  # A condition sent by the client is matched against the field's own conditions by its text.
+  @spec filter_attrs(map(), map()) :: {:ok, map()} | :error
+  defp filter_attrs(field, %{condition: condition} = attrs) when is_binary(condition) do
+    offered =
+      field
+      |> Filter.conditions()
+      |> Enum.find(fn {_label, value} -> to_string(value) == condition end)
+
+    case offered do
+      {_label, value} -> {:ok, %{attrs | condition: value}}
+      nil -> :error
+    end
+  end
+
+  defp filter_attrs(_field, %{condition: _condition}), do: :error
+  defp filter_attrs(_field, attrs), do: {:ok, attrs}
 
   @spec get_selected_filters(list()) :: list()
   defp get_selected_filters(filters) do

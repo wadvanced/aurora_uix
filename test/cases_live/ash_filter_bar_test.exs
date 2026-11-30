@@ -68,6 +68,17 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
         set_filter_change(view, :filter_from, :title, value)
         assert submitted_row_count(view) == 0
       end
+
+      # The field and the condition come from the client: a condition the field does not offer,
+      # or a field the index does not offer as a filter, is ignored.
+      set_filter_change(view, :filter_condition, :title, :ilike)
+      set_filter_change(view, :filter_from, :title, "post_group_3d%")
+      assert submitted_row_count(view) == 0
+
+      {by_id, _authors} = prepare_filters_test(conn)
+      hidden = Post |> Ash.read!() |> Enum.find(&(&1.title == "post_group_3d-1"))
+      set_filter_change(by_id, :filter_from, :id, hidden.id)
+      assert submitted_row_count(by_id) == 11
     end
 
     test "contains ignores the to value and a blank from value", %{conn: conn} do

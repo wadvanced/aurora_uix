@@ -5,7 +5,8 @@
 **Maintenance release**
 
 Upgrading from 0.1.7 needs no code changes, unless a link opens a record that an index's `where`
-leaves out, or a custom action sends the delete event of a default action the layout removed.
+leaves out, a custom action sends the delete event of a default action the layout removed, or your
+own controls send filter events for a field the index does not offer as a filter.
 
 ### Fixed
 
@@ -19,6 +20,9 @@ leaves out, or a custom action sends the delete event of a default action the la
   The record is read by the get function with the `where` added, so a list function or action
   that filters more does not stop it from opening. A custom `get_function` receives the `where` in
   its options. Before, the `where` only filtered the list.
+- **Index filter input**: the filter applies only the index's `filterable?` fields and the
+  conditions each one lists; any other field or condition sent by the client is ignored. Before,
+  the client could filter on any field with any operator, including `ilike` with its own pattern.
 - **Removed delete actions**: removing `:default_row_delete` or `:default_selected_delete_all` from
   an index, or `:default_row_delete` from a one-to-many field, also refuses the event that
   action sends. Before, it only hid the button, and a client could still send the event.

@@ -42,6 +42,20 @@ defmodule Aurora.UixWeb.Test.WhereFilterLayoutTest do
     view = prepare_filters_test(conn)
 
     assert submitted_row_count(view) == 5
+
+    # The field and the condition come from the client: a field the index does not offer as a
+    # filter, or a condition the field does not offer, is ignored.
+    hidden = Inventory.get_product_by(reference: "item_group_2b-1")
+    by_id = prepare_filters_test(conn)
+    set_filter_change(by_id, :filter_from, :id, hidden.id)
+
+    assert submitted_row_count(by_id) == 5
+
+    by_pattern = prepare_filters_test(conn)
+    set_filter_change(by_pattern, :filter_condition, :name, :ilike)
+    set_filter_change(by_pattern, :filter_from, :name, "Item group_3%")
+
+    assert submitted_row_count(by_pattern) == 0
   end
 
   test "submitted filters survive auix_route_back from the show modal", %{conn: conn} do

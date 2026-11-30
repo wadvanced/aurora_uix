@@ -324,7 +324,9 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 - `precision` - Total number of digits for numeric fields (`:decimal`, `:float`)
 - `scale` - Number of digits to the right of decimal separator for numeric fields
 - `required` - If true, the field should not be empty
-- `filterable?` - If true, the field can participate in filtering UI interfaces
+- `filterable?` - If true, the field can participate in filtering UI interfaces. The index filter applies only
+  these fields, each with the conditions its filter bar lists; a filter the client sends for another field or
+  condition is ignored
 - `sortable?` - If true, the index column header offers sorting. The parser sets it from the column type; fields no parser produced default to `false`
 
 ### Presentation State
