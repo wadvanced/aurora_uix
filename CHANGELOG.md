@@ -12,8 +12,8 @@ uses a dependency the package no longer brings.
 ### Security
 
 Advisory [GHSA-527q-522x-79x4](https://github.com/wadvanced/aurora_uix/security/advisories/GHSA-527q-522x-79x4).
-Every release from 0.1.0 through 0.1.7, and 0.2.0, with their release candidates, is affected;
-0.1.8 and 0.2.1 fix it.
+Every release from 0.1.0 through 0.1.7, and 0.2.0, with their release candidates, has every flaw
+below; 0.1.8 and 0.2.1 each fix all of them.
 
 - **Code evaluated from the client**: the Index LiveView (and, in 0.1.0, the Show LiveView) passed the
   `get_function` and `delete_function` strings of a one-to-many child `"delete"` event to
