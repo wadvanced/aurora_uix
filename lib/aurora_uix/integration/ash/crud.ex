@@ -59,6 +59,7 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   alias Aurora.Uix.Integration.Ash.QueryParser
 
   require Ash.Query
+  require Logger
 
   @doc """
   Lists resources from an Ash action with optional query parameters.
@@ -115,11 +116,8 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: length(results) + 1
         }
 
-      # Policy-protected resources without a satisfying actor surface as Forbidden, and a filter
-      # value that does not fit its attribute as Invalid; the LiveView renders an empty index
-      # instead of crashing. Other errors propagate.
-      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
-        []
+      {:error, error} ->
+        empty_read!(error, [])
     end
   end
 
@@ -149,16 +147,14 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: paginate.per_page
         }
 
-      # Forbidden reads, and filter values that do not fit their attribute, surface as an empty
-      # page so the index renders empty.
-      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
-        %Pagination{
+      {:error, error} ->
+        empty_read!(error, %Pagination{
           entries: [],
           entries_count: 0,
           page: paginate.page,
           pages_count: 0,
           per_page: paginate.per_page
-        }
+        })
     end
   end
 
@@ -216,8 +212,8 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: pagination.per_page
         }
 
-      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
-        %{pagination | entries: [], page: page}
+      {:error, error} ->
+        empty_read!(error, %{pagination | entries: [], page: page})
     end
   end
 
@@ -538,6 +534,27 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
       actor -> [actor: actor]
     end
   end
+
+  # A read refused by a policy, or one whose filter value does not fit its attribute (a value the
+  # client typed), reads as `empty`, so the index renders empty instead of crashing. Any other error,
+  # such as a missing argument or an unknown field, is a configuration bug and raises.
+  @spec empty_read!(term(), term()) :: term()
+  defp empty_read!(%Ash.Error.Forbidden{}, empty), do: empty
+
+  defp empty_read!(%Ash.Error.Invalid{errors: [_ | _] = errors} = error, empty) do
+    if Enum.all?(errors, &match?(%Ash.Error.Query.InvalidFilterValue{}, &1)) do
+      Logger.warning(
+        "aurora_uix: a filter value does not fit its attribute: " <> Exception.message(error)
+      )
+
+      empty
+    else
+      raise error
+    end
+  end
+
+  defp empty_read!(error, _empty) when is_exception(error), do: raise(error)
+  defp empty_read!(error, _empty), do: raise(Ash.Error.to_error_class(error))
 
   # `Ash.get/3` takes no filter, so the read runs its key filter and `:where` on one query.
   @spec get_where(CrudSpec.t(), term(), keyword(), keyword()) ::

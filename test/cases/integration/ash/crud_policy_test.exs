@@ -126,6 +126,12 @@ defmodule Aurora.Uix.Integration.Ash.CrudPolicyTest do
 
     test "returns [] when actor is absent (policy filters)" do
       assert AshCrud.list(list_spec(), []) == []
+
+      # Only a refused read, or a filter value that does not fit its attribute, reads as no
+      # records; a read that names an unknown field is a configuration bug and raises.
+      assert_raise Ash.Error.Invalid, fn ->
+        AshCrud.list(list_spec(), actor: @actor, where: [{:no_such_field, "x"}])
+      end
     end
   end
 
