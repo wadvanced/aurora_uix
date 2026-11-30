@@ -40,6 +40,11 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
     {:ok, bad_page, _html} = live(conn, "/pages-bar-products?page=x")
     assert has_element?(bad_page, "div[name='auix-pages_bar-products']")
 
+    {:ok, huge_page, _html} = live(conn, "/pages-bar-products?page=99999999999999999999")
+    assert has_element?(huge_page, "div[name='auix-pages_bar-products']")
+
+    assert is_binary(render_click(view, "pagination_to_page", %{"page" => %{"a" => "1"}}))
+
     assert is_binary(
              render_click(view, "auix_route_forward", %{
                "route_type" => "navigate",

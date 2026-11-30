@@ -513,14 +513,15 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   ## Returns
 
-  pos_integer() | nil - The page, or `nil` when it is not a whole number of at least `1`.
+  pos_integer() | nil - The page, or `nil` when it is not a whole number from `1` up to the
+  largest page a query offset can reach.
   """
   @spec page_number(term()) :: pos_integer() | nil
-  def page_number(page) when is_integer(page) and page > 0, do: page
+  def page_number(page) when is_integer(page) and page in 1..2_147_483_647, do: page
 
   def page_number(page) when is_binary(page) do
     case Integer.parse(page) do
-      {number, ""} when number > 0 -> number
+      {number, ""} -> page_number(number)
       _invalid -> nil
     end
   end
@@ -1176,19 +1177,55 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec select_candidate_ids(map(), binary()) :: list(binary())
   def select_candidate_ids(%{auix: auix} = assigns, field_key) do
-    field =
-      get_field(
-        %{name: String.to_existing_atom(field_key)},
-        auix.configurations,
-        auix.resource_name
-      )
+    case toggle_all_key(auix, field_key) do
+      nil ->
+        []
 
-    assigns
-    |> Map.put(:field, field)
-    |> get_select_options()
-    |> Map.get(:options, [])
-    |> Enum.map(fn {_label, value} -> to_string(value) end)
+      key ->
+        field = get_field(%{name: key}, auix.configurations, auix.resource_name)
+
+        assigns
+        |> Map.put(:field, field)
+        |> get_select_options()
+        |> Map.get(:options, [])
+        |> Enum.map(fn {_label, value} -> to_string(value) end)
+    end
   end
+
+  # The field name comes from the client: only a many-to-many or multiple select of the form's
+  # layout has candidates, and the name is compared as text, so no atom is built from it.
+  @spec toggle_all_key(map(), binary()) :: atom() | nil
+  defp toggle_all_key(auix, field_key) do
+    in_layout? = auix |> Map.get(:layout_tree) |> layout_field?(field_key)
+
+    auix.configurations
+    |> Map.get(auix.resource_name, %{})
+    |> Map.get(:resource_config, %{})
+    |> Map.get(:fields, %{})
+    |> Map.values()
+    |> Enum.find_value(fn field ->
+      if in_layout? and is_atom(field.key) and Atom.to_string(field.key) == field_key and
+           toggle_all?(field),
+         do: field.key
+    end)
+  end
+
+  @spec layout_field?(term(), binary()) :: boolean()
+  defp layout_field?(%{tag: :field, name: name}, field_key) when is_atom(name),
+    do: Atom.to_string(name) == field_key
+
+  defp layout_field?(%{inner_elements: inner_elements}, field_key),
+    do: layout_field?(inner_elements, field_key)
+
+  defp layout_field?(nodes, field_key) when is_list(nodes),
+    do: Enum.any?(nodes, &layout_field?(&1, field_key))
+
+  defp layout_field?(_node, _field_key), do: false
+
+  @spec toggle_all?(Field.t()) :: boolean()
+  defp toggle_all?(%{type: :many_to_many_association}), do: true
+  defp toggle_all?(%{html_type: :select, data: %{select: %{multiple: true}}}), do: true
+  defp toggle_all?(_field), do: false
 
   # Lists the related resource and maps each record to a `{label, primary_key}` option. Shared by
   # the many-to-one and many-to-many clauses, which differ only in the `:multiple` flag and whether
@@ -1405,11 +1442,17 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec download_upload(Socket.t(), binary()) :: Socket.t()
   def download_upload(%Socket{assigns: %{auix: auix}} = socket, field_str) do
-    key = String.to_existing_atom(field_str)
-    value = Map.get(auix[:entity] || %{}, key)
-    field = auix |> upload_fields() |> Enum.find(&(&1.key == key))
-    download_fn = get_in(field || %{}, [:data, :upload, :download])
-    do_download_upload(socket, download_fn, value, key)
+    # The field name comes from the client: it is compared as text with the upload fields, so no
+    # atom is built from it.
+    case auix |> upload_fields() |> Enum.find(&(to_string(&1.key) == field_str)) do
+      nil ->
+        socket
+
+      field ->
+        value = Map.get(auix[:entity] || %{}, field.key)
+        download_fn = get_in(field, [:data, :upload, :download])
+        do_download_upload(socket, download_fn, value, field.key)
+    end
   end
 
   def download_upload(socket, _field_str), do: socket

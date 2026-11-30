@@ -26,6 +26,21 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
 
       assert has_element?(view, "input[name='filter_from__title'][value='post_group_3d-1']")
       assert submitted_row_count(view) == 1
+
+      # A filter value must be text, and one that does not fit its column matches nothing.
+      {by_map, _authors} = prepare_filters_test(conn)
+
+      render_change(by_map, "index-layout-change", %{
+        "_target" => ["filter_from__title"],
+        "filter_from__title" => %{"a" => "b"}
+      })
+
+      assert submitted_row_count(by_map) == 11
+
+      {uncastable, _authors} = prepare_filters_test(conn)
+      set_filter_change(uncastable, :filter_condition, :published_at, :gt)
+      set_filter_change(uncastable, :filter_from, :published_at, "not a date")
+      assert submitted_row_count(uncastable) == 0
     end
 
     test "ge", %{conn: conn} do

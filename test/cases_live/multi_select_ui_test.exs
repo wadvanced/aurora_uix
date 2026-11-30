@@ -74,6 +74,19 @@ defmodule Aurora.UixWeb.Test.MultiSelectUITest do
 
       assert checked_values(view) == []
       assert toggle_state(view) == :none
+
+      # Toggle-all applies only to a multiple select or many-to-many of the form; any other name
+      # selects nothing, instead of crashing the view.
+      for name <- ["reference", "not_a_field_of_any_resource"] do
+        view
+        |> element("#auix-product-form")
+        |> render_change(%{
+          "_target" => ["auix_toggle_all__#{name}"],
+          "auix_toggle_all__#{name}" => "true"
+        })
+      end
+
+      assert checked_values(view) == []
     end
   end
 

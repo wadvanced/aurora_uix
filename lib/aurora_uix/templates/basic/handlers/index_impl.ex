@@ -427,11 +427,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   def auix_handle_event(
         "filters-clear",
         _params,
-        %{assigns: %{auix: %{filters: filters}}} = socket
+        %{assigns: %{auix: %{filters: filters} = auix}} = socket
       ) do
     filters =
       Map.new(filters, fn {key, filter} ->
-        {key, Filter.change(filter, %{condition: :eq, from: nil, to: nil})}
+        condition = auix |> filterable_field(key) |> Kernel.||(%{}) |> Filter.default_condition()
+        {key, Filter.change(filter, %{condition: condition, from: nil, to: nil})}
       end)
 
     {:noreply, socket |> put_filters(filters) |> assign_filters_selected_count()}
@@ -593,7 +594,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"page" => page},
         %{assigns: %{auix: %{pagination: %Pagination{}} = auix}} = socket
       ) do
-    {:noreply, auix_route_forward(socket, patch: "/#{auix.uri_path}?page=#{page}")}
+    case BasicHelpers.page_number(page) do
+      nil -> {:noreply, socket}
+      page -> {:noreply, auix_route_forward(socket, patch: "/#{auix.uri_path}?page=#{page}")}
+    end
   end
 
   def auix_handle_event("pagination_to_page", _params, socket), do: {:noreply, socket}
@@ -1540,10 +1544,18 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   @spec filterable_field(map(), binary()) :: map() | nil
   defp filterable_field(auix, key),
-    do: Enum.find(auix.index_fields, &(&1.filterable? and to_string(&1.key) == key))
+    do:
+      Enum.find(
+        auix.index_fields,
+        &(&1.filterable? and is_atom(&1.key) and Atom.to_string(&1.key) == key)
+      )
 
-  # A condition sent by the client is matched against the field's own conditions by its text.
+  # A condition sent by the client is matched against the field's own conditions by its text, and
+  # a value must be text, as the filter inputs send it.
   @spec filter_attrs(map(), map()) :: {:ok, map()} | :error
+  defp filter_attrs(_field, %{from: from}) when not (is_binary(from) or is_nil(from)), do: :error
+  defp filter_attrs(_field, %{to: to}) when not (is_binary(to) or is_nil(to)), do: :error
+
   defp filter_attrs(field, %{condition: condition} = attrs) when is_binary(condition) do
     offered =
       field

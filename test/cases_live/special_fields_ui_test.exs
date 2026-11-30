@@ -152,6 +152,25 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
            |> LazyHTML.from_document()
            |> LazyHTML.query("tbody tr")
            |> Enum.count() == 16
+
+    # A filter value must be text, and one that does not fit its column matches nothing.
+    {by_map, _locations} = prepare_filters_test(conn)
+    total = submitted_row_count(by_map)
+
+    render_change(by_map, "index-layout-change", %{
+      "_target" => ["filter_from__name"],
+      "filter_from__name" => %{"a" => "b"}
+    })
+
+    assert submitted_row_count(by_map) == total
+
+    {uncastable, _locations} = prepare_filters_test(conn)
+
+    uncastable
+    |> set_filter_change(:filter_condition, :quantity_at_hand, :gt)
+    |> set_filter_change(:filter_from, :quantity_at_hand, "not a number")
+
+    assert submitted_row_count(uncastable) == 0
   end
 
   test "Test filters for many to one", %{conn: conn} do

@@ -115,9 +115,10 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: length(results) + 1
         }
 
-      # Policy-protected resources without a satisfying actor surface as Forbidden;
-      # the LiveView should render an empty index, not crash. Other errors propagate.
-      {:error, %Ash.Error.Forbidden{}} ->
+      # Policy-protected resources without a satisfying actor surface as Forbidden, and a filter
+      # value that does not fit its attribute as Invalid; the LiveView renders an empty index
+      # instead of crashing. Other errors propagate.
+      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
         []
     end
   end
@@ -148,8 +149,9 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: paginate.per_page
         }
 
-      # Forbidden reads surface as an empty page so the index renders empty.
-      {:error, %Ash.Error.Forbidden{}} ->
+      # Forbidden reads, and filter values that do not fit their attribute, surface as an empty
+      # page so the index renders empty.
+      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
         %Pagination{
           entries: [],
           entries_count: 0,
@@ -214,7 +216,7 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           per_page: pagination.per_page
         }
 
-      {:error, %Ash.Error.Forbidden{}} ->
+      {:error, %error{}} when error in [Ash.Error.Forbidden, Ash.Error.Invalid] ->
         %{pagination | entries: [], page: page}
     end
   end

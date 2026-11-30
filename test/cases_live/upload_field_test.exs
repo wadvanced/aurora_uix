@@ -408,6 +408,14 @@ defmodule Aurora.UixWeb.Test.DownloadUploadFieldTest do
       {:ok, view, _html} = live(conn, "/download-upload-field-products/#{product.id}/show")
 
       assert has_element?(view, "button[phx-click='auix_download_upload']")
+
+      # A field without an upload downloads nothing, instead of crashing the view.
+      view
+      |> element("button[phx-click='auix_download_upload']")
+      |> render_click(%{"field" => "not_an_upload_field"})
+
+      refute_push_event(view, "auix_download", _)
+      assert has_element?(view, "button[phx-click='auix_download_upload']")
     end
 
     test "does not render download button when entity has no file", %{conn: conn} do

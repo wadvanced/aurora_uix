@@ -50,7 +50,13 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   """
   @impl true
   @spec list(CrudSpec.t(), keyword()) :: term()
-  def list(%CrudSpec{function_spec: function_spec}, opts), do: function_spec.(opts)
+  def list(%CrudSpec{function_spec: function_spec}, opts) do
+    function_spec.(opts)
+  rescue
+    # A filter value from the client that does not cast to its column; the index renders empty
+    # instead of crashing.
+    Ecto.Query.CastError -> empty_list(opts)
+  end
 
   @doc """
   Navigates to a specific page in paginated results.
@@ -74,7 +80,12 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   @impl true
   @spec to_page(CrudSpec.t(), Pagination.t(), integer(), keyword()) :: Pagination.t()
   def to_page(crud_spec, pagination, page, opts \\ [])
-  def to_page(_crud_spec, pagination, page, _opts), do: CtxCore.to_page(pagination, page)
+
+  def to_page(_crud_spec, pagination, page, _opts) do
+    CtxCore.to_page(pagination, page)
+  rescue
+    Ecto.Query.CastError -> %{pagination | entries: [], page: page}
+  end
 
   @doc """
   Retrieves a single resource by ID.
@@ -250,4 +261,21 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   @impl true
   @spec socket_opts(CrudSpec.t(), Phoenix.LiveView.Socket.t() | map()) :: keyword()
   def socket_opts(_crud_spec, _socket), do: []
+
+  @spec empty_list(keyword()) :: Pagination.t() | list()
+  defp empty_list(opts) do
+    case Keyword.get(opts, :paginate) do
+      nil ->
+        []
+
+      paginate ->
+        %Pagination{
+          entries: [],
+          entries_count: 0,
+          page: Map.get(paginate, :page, 1),
+          pages_count: 0,
+          per_page: Map.get(paginate, :per_page)
+        }
+    end
+  end
 end
