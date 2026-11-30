@@ -29,8 +29,13 @@ defmodule Aurora.Uix.MixProject do
         licenses: ["MIT"],
         links: %{"GitHub" => @source_url},
         files:
-          ~w(.formatter.exs mix.exs README.md CHANGELOG.md assets/js lib priv/static/css priv/static/classes.js),
-        exclude_patterns: [~r"/-local-.*", ~r"/aurora_uix_web*", ~r"/aurora_uix/guides/*"]
+          ~w(.formatter.exs mix.exs README.md CHANGELOG.md LICENSE.md assets/js lib priv/static/css priv/static/classes.js),
+        exclude_patterns: [
+          ~r"/-local-.*",
+          ~r"/aurora_uix_web*",
+          ~r"/aurora_uix/guides/*",
+          ~r"/aurora_uix/repo\.ex$"
+        ]
       ],
 
       # Docs
