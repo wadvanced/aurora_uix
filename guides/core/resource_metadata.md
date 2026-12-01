@@ -337,6 +337,9 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 - `disabled` - If true, the field does not participate in form interaction (appears disabled)
 - `omitted` - If true, the field is completely excluded from the UI (as if it doesn't exist)
 
+A save keeps only the fields the form layout places that are neither `readonly`, `disabled` nor
+`omitted`; a value the client sends for any other field is dropped before your changeset sees it.
+
 ### Field Data
 
 The `data` property is a versatile map that holds configuration specific to the field's purpose and type. Its structure varies depending on the field's functionality:
@@ -423,7 +426,9 @@ end
   - `:no_download` — does nothing (button click is a no-op).
   - `{:error, reason}` — displays `reason` as an error flash.
 - `:downloadable?` — **optional** gate callback evaluated when the component mounts or updates.
-  Controls whether the Download button is visible. Only evaluated when `:download` is also set.
+  Controls whether the file downloads, and whether the Download button is visible; the download
+  event serves only a field the layout renders and this gate allows. Only evaluated when
+  `:download` is also set.
   Accepts arity 1, 2, or 3 (same dispatch as `:download`). Must return a boolean. When omitted,
   the button is shown whenever `:download` is present and the current field value is non-nil.
 
