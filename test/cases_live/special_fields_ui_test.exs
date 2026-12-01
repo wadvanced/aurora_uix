@@ -2,6 +2,8 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
   use Aurora.UixWeb.Test.UICase, :phoenix_case
   use Aurora.UixWeb.Test.WebCase, :aurora_uix_for_test
 
+  import ExUnit.CaptureLog
+
   alias Aurora.Uix.Guides.Inventory
   alias Aurora.Uix.Guides.Inventory.Product
   alias Aurora.Uix.Guides.Inventory.ProductLocation
@@ -170,7 +172,14 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
     |> set_filter_change(:filter_condition, :quantity_at_hand, :gt)
     |> set_filter_change(:filter_from, :quantity_at_hand, "not a number")
 
-    assert submitted_row_count(uncastable) == 0
+    # The warning names the value and its field, without the query.
+    log =
+      with_warning_level(fn ->
+        capture_log(fn -> assert submitted_row_count(uncastable) == 0 end)
+      end)
+
+    assert log =~ ~s(the value "not a number" does not fit :quantity_at_hand)
+    refute log =~ "from p0"
   end
 
   test "Test filters for many to one", %{conn: conn} do
@@ -334,6 +343,14 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
     |> render_click()
 
     {view, locations}
+  end
+
+  @spec with_warning_level((-> term())) :: term()
+  defp with_warning_level(fun) do
+    Logger.configure(level: :warning)
+    result = fun.()
+    Logger.configure(level: :error)
+    result
   end
 
   @spec submitted_row_count(View.t()) :: non_neg_integer()

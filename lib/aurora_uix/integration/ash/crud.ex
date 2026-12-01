@@ -57,9 +57,9 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   alias Aurora.Ctx.Pagination
   alias Aurora.Uix.Integration.Ash.CrudSpec
   alias Aurora.Uix.Integration.Ash.QueryParser
+  alias Aurora.Uix.Integration.Crud, as: IntegrationCrud
 
   require Ash.Query
-  require Logger
 
   @doc """
   Lists resources from an Ash action with optional query parameters.
@@ -117,7 +117,7 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
         }
 
       {:error, error} ->
-        empty_read!(error, [])
+        empty_read!(error, [], opts)
     end
   end
 
@@ -148,13 +148,17 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
         }
 
       {:error, error} ->
-        empty_read!(error, %Pagination{
-          entries: [],
-          entries_count: 0,
-          page: paginate.page,
-          pages_count: 0,
-          per_page: paginate.per_page
-        })
+        empty_read!(
+          error,
+          %Pagination{
+            entries: [],
+            entries_count: 0,
+            page: paginate.page,
+            pages_count: 0,
+            per_page: paginate.per_page
+          },
+          opts
+        )
     end
   end
 
@@ -213,7 +217,7 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
         }
 
       {:error, error} ->
-        empty_read!(error, %{pagination | entries: [], page: page})
+        empty_read!(error, %{pagination | entries: [], page: page}, merged_opts)
     end
   end
 
@@ -538,14 +542,14 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   # A read refused by a policy, or one whose filter value does not fit its attribute (a value the
   # client typed), reads as `empty`, so the index renders empty instead of crashing. Any other error,
   # such as a missing argument or an unknown field, is a configuration bug and raises.
-  @spec empty_read!(term(), term()) :: term()
-  defp empty_read!(%Ash.Error.Forbidden{}, empty), do: empty
+  @spec empty_read!(term(), term(), keyword()) :: term()
+  defp empty_read!(%Ash.Error.Forbidden{}, empty, _opts), do: empty
 
-  defp empty_read!(%Ash.Error.Invalid{errors: [_ | _] = errors} = error, empty) do
+  defp empty_read!(%Ash.Error.Invalid{errors: [_ | _] = errors} = error, empty, opts) do
     if Enum.all?(errors, &match?(%Ash.Error.Query.InvalidFilterValue{}, &1)) do
-      Logger.warning(
-        "aurora_uix: a filter value does not fit its attribute: " <> Exception.message(error)
-      )
+      errors
+      |> Enum.map(& &1.value)
+      |> IntegrationCrud.warn_unfit_values(Keyword.get(opts, :where))
 
       empty
     else
@@ -553,8 +557,8 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
     end
   end
 
-  defp empty_read!(error, _empty) when is_exception(error), do: raise(error)
-  defp empty_read!(error, _empty), do: raise(Ash.Error.to_error_class(error))
+  defp empty_read!(error, _empty, _opts) when is_exception(error), do: raise(error)
+  defp empty_read!(error, _empty, _opts), do: raise(Ash.Error.to_error_class(error))
 
   # `Ash.get/3` takes no filter, so the read runs its key filter and `:where` on one query.
   @spec get_where(CrudSpec.t(), term(), keyword(), keyword()) ::

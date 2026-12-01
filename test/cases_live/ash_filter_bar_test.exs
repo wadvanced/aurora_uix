@@ -2,6 +2,8 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
   use Aurora.UixWeb.Test.UICase, :phoenix_case
   use Aurora.UixWeb.Test.WebCase, :aurora_uix_for_test
 
+  import ExUnit.CaptureLog
+
   alias Aurora.Uix.Guides.Blog.Author
   alias Aurora.Uix.Guides.Blog.Post
   alias Phoenix.LiveViewTest.View
@@ -40,7 +42,15 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
       {uncastable, _authors} = prepare_filters_test(conn)
       set_filter_change(uncastable, :filter_condition, :published_at, :gt)
       set_filter_change(uncastable, :filter_from, :published_at, "not a date")
-      assert submitted_row_count(uncastable) == 0
+
+      # The warning names the value and its field, without the query.
+      log =
+        with_warning_level(fn ->
+          capture_log(fn -> assert submitted_row_count(uncastable) == 0 end)
+        end)
+
+      assert log =~ ~s(the value "not a date" does not fit :published_at)
+      refute log =~ "Ecto.Query"
     end
 
     test "ge", %{conn: conn} do
@@ -171,6 +181,14 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
     |> render_click()
 
     {view, authors}
+  end
+
+  @spec with_warning_level((-> term())) :: term()
+  defp with_warning_level(fun) do
+    Logger.configure(level: :warning)
+    result = fun.()
+    Logger.configure(level: :error)
+    result
   end
 
   @spec submitted_row_count(View.t()) :: non_neg_integer()

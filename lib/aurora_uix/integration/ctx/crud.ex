@@ -28,9 +28,8 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
 
   alias Aurora.Ctx.Core, as: CtxCore
   alias Aurora.Ctx.Pagination
+  alias Aurora.Uix.Integration.Crud, as: IntegrationCrud
   alias Aurora.Uix.Integration.Ctx.CrudSpec
-
-  require Logger
 
   @doc """
   Lists resources using the provided CrudSpec function.
@@ -55,10 +54,10 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   def list(%CrudSpec{function_spec: function_spec}, opts) do
     function_spec.(opts)
   rescue
-    # A filter value from the client that does not cast to its column; the index renders empty
-    # instead of crashing.
+    # A value that does not cast to its column, from a configured `where` or the filter bar; the
+    # read returns no records instead of crashing.
     error in Ecto.Query.CastError ->
-      Logger.warning("aurora_uix: a filter value does not fit its column: " <> error.message)
+      IntegrationCrud.warn_unfit_values([error.value], Keyword.get(opts, :where))
       empty_list(opts)
   end
 
@@ -89,7 +88,7 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
     CtxCore.to_page(pagination, page)
   rescue
     error in Ecto.Query.CastError ->
-      Logger.warning("aurora_uix: a filter value does not fit its column: " <> error.message)
+      IntegrationCrud.warn_unfit_values([error.value], Keyword.get(pagination.opts, :where))
       %{pagination | entries: [], page: page}
   end
 
