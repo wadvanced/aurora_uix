@@ -237,6 +237,21 @@ auix_create_ui do
 end
 ```
 
+## List Shows No Rows, With a Warning in the Log
+
+**Symptoms:** An index, the options of a select or a one-to-many list is empty, and the log has a
+warning such as `a read returned no records because the value "2026-13-45" does not fit
+:inserted_at`.
+
+**Cause:** A `where` condition holds a value the backend cannot cast to its field: a malformed date,
+a mistyped uuid, text in a number field. The value comes from a `where` the layout or resource
+configures, `query_opts` included, or from the filter bar. The read returns no records instead of
+stopping the LiveView, since a filter-bar value is whatever the user typed.
+
+**Solution:** When the field and value are in a configured `where`, correct the value, or the code
+that computes it. When they come from the filter bar, the user typed a value the column cannot hold,
+and nothing needs fixing.
+
 ## Ash Policy-Protected Resource Shows No Rows
 
 **Symptoms:** The generated index for an Ash resource is empty, even though the
