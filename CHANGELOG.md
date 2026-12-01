@@ -19,8 +19,8 @@ below; 0.1.8 and 0.2.1 each fix all of them.
   `get_function` and `delete_function` strings of a one-to-many child `"delete"` event to
   `Code.eval_string/1`, so any client could run code on the server. The child delete resolves its
   context and CRUD functions from the server's configuration, and deletes a child only when the
-  list shows it: it belongs to the parent being edited and matches the list's `where`. The library
-  evaluates nothing from the client.
+  list shows it: the form layout holds the list, the child belongs to the parent being edited, and
+  it matches the list's `where`. The library evaluates nothing from the client.
 - **Hidden fields read through the index filter**: the filter applied any field and any operator
   the client sent, including `ilike` with its own pattern, so a user could read fields the index
   does not show. The filter applies only the index's `filterable?` fields and the conditions each
@@ -46,6 +46,10 @@ below; 0.1.8 and 0.2.1 each fix all of them.
   that names the value and its field. Toggle-all lists candidates only for a many-to-many or
   multiple select of the form.
 - **Clear filters**: a text column returns to its default `contains` condition instead of `equals`.
+- **Refused row delete**: a row delete the backend refuses, such as one an Ash policy forbids, keeps
+  the row and shows "Item could not be deleted" instead of stopping the LiveView.
+- **One-to-many list keys**: the list matches its children by the association's own keys instead of
+  the parent's primary key, which differ when the association does not use the primary key.
 
 ### Changed
 
