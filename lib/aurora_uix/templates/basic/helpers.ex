@@ -41,9 +41,8 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   @action_groups Action.action_groups()
 
-  # What LiveView refuses in a local path, where navigating to a path holding one raises, and `#`:
-  # LiveView decodes what follows it as the query, and no route the views build carries one.
-  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r", "#"]
+  # What LiveView refuses in a local path; navigating to a path holding one raises.
+  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r"]
 
   # Fields whose renderer renders the layout of another resource inside the view.
   @nested_layout_types [
@@ -514,8 +513,9 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   @doc """
   Tells whether `path` stays on this site: it starts with one `/`, is not protocol-relative, and
   holds none of the characters LiveView refuses in a local path (a backslash, a tab after a `/`,
-  `/%09`, a carriage return or a line feed) nor a `#`, and its path and query decode. A path sent
-  by the client is checked with it before the view navigates there.
+  `/%09`, a carriage return or a line feed), and its path and query decode as LiveView reads them:
+  the query is what follows the first `?` or `#`. A path sent by the client is checked with it
+  before the view navigates there.
 
   ## Parameters
 
@@ -862,14 +862,12 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   def auix_route_back(%{assigns: %{auix: %{routing_stack: routing_stack} = auix}} = socket) do
     current_path = Map.get(auix, :_current_path) || ""
 
-    # A view with no current path to fall back from falls back to the index.
+    # A form has no current path; with nothing on the stack it falls back from the path it closes
+    # to, as closing it does.
     fallback_path =
-      case determine_fallback_path(current_path) do
-        %{path: ""} = route when is_binary(:erlang.map_get(:uri_path, auix)) ->
-          %{route | path: "/#{auix.uri_path}"}
-
-        route ->
-          route
+      case {determine_fallback_path(current_path), Map.get(auix, :_close_path)} do
+        {%{path: ""}, "/" <> _rest = close_path} -> determine_fallback_path(close_path)
+        {route, _close_path} -> route
       end
 
     {new_navigation_stack, back_path} = Stack.pop(routing_stack, fallback_path)
@@ -1872,11 +1870,18 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   @spec route_path_with_stack(binary(), map()) :: binary()
   defp route_path_with_stack(path, routing_stack) do
+    # The query goes before a fragment.
+    {path, fragment} =
+      case String.split(path, "#", parts: 2) do
+        [path, fragment] -> {path, "#" <> fragment}
+        [path] -> {path, ""}
+      end
+
     query_parameter_separator = if String.contains?(path, "?"), do: "&", else: "?"
 
     routing_stack
     |> encode_routing_stack()
-    |> then(&"#{path}#{query_parameter_separator}routing_stack=#{&1}")
+    |> then(&"#{path}#{query_parameter_separator}routing_stack=#{&1}#{fragment}")
   end
 
   # Encodes routing stack into a compressed, Base64 URL-safe string
@@ -1918,10 +1923,16 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   # malformed or not UTF-8, such as `?x=%FF`.
   @spec decodable?(binary()) :: boolean()
   defp decodable?(path) do
-    %URI{path: route_path, query: query} = URI.parse(path)
+    # LiveView splits a patch at every `?` and `#`, and decodes the second part as the query.
+    {route_path, query} =
+      case :binary.split(path, ["?", "#"], [:global]) do
+        [route_path] -> {route_path, nil}
+        [route_path, query | _rest] -> {route_path, query}
+      end
+
     _params = if query, do: Query.decode(query), else: %{}
 
-    (route_path || "")
+    route_path
     |> URI.decode()
     |> String.valid?()
   rescue

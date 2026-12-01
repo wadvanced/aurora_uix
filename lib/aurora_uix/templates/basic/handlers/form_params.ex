@@ -10,13 +10,17 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
     kept.
   - The filter goes into embeds and one-to-one forms, by the form layout of the embedded or related
     resource:
-    - an `embeds_one` or one-to-one form takes its primary key, and the values of the fields it
-      does not offer for editing, from the record it edits, so the backend updates that record;
+    - an `embeds_one` or one-to-one form takes its primary key, and the values of its `readonly`
+      fields, from the record it edits, so the backend updates that record. These are the values
+      a browser submits for it; a disabled, omitted or display-only field is not submitted, and
+      is not added;
     - an `embeds_many` entry keeps the primary key the form renders for it. Without a primary key
       the backend rebuilds each entry from the form, so the entry keeps the read-only values it
       submits.
   - `for_validate/2` keeps every key and drops only a value whose shape no input of its field
     renders, such as a map for a text field, so the form can render the params again.
+  - A field a renderer of the host's own renders (a field slot, a resource table or the application
+    config) keeps the value as that renderer sends it, nested values included.
 
   ## Key Constraints
   - The params come from the client: their keys are compared as text and no atom is built.
@@ -53,7 +57,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
       record: nil,
       rejected: rejected_keys(auix),
       entry_keys: [],
-      read_only: :drop
+      read_only: :drop,
+      in_entry: false
     })
   end
 
@@ -78,7 +83,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
       record: nil,
       rejected: [],
       entry_keys: [],
-      read_only: :drop
+      read_only: :drop,
+      in_entry: false
     })
   end
 
@@ -104,9 +110,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
     if key in entry_keys and scalar?(value), do: Map.put(acc, key, value), else: acc
   end
 
+  # A renderer of the host's own writes the value in its own shape, nested ones included.
   defp keep(acc, key, value, {:offered, field}, scope) do
-    case field_value(field, value, scope) do
-      {:ok, kept_value} -> Map.put(acc, key, kept_value)
+    with false <- custom_rendered?(field, scope),
+         {:ok, kept_value} <- field_value(field, value, scope) do
+      Map.put(acc, key, kept_value)
+    else
+      true -> Map.put(acc, key, value)
       :error -> acc
     end
   end
@@ -161,8 +171,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
   defp single_value?(value),
     do: is_binary(value) or is_number(value) or is_boolean(value) or is_nil(value)
 
-  # An `embeds_one` or one-to-one form edits the record its parent holds.
+  # An `embeds_one` or one-to-one form edits the record its parent holds. Inside an `embeds_many`
+  # entry that record is not known, so it is treated as an entry is.
   @spec record_scope(Aurora.Uix.Field.t(), map()) :: map()
+  defp record_scope(field, %{in_entry: true} = scope), do: entry_scope(field, scope)
+
   defp record_scope(%{key: key} = field, scope) do
     field
     |> nested_scope(scope)
@@ -173,7 +186,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
   # the backend rebuilds the entry from what the form sends.
   @spec entry_scope(Aurora.Uix.Field.t(), map()) :: map()
   defp entry_scope(field, scope) do
-    nested = nested_scope(field, scope)
+    nested = field |> nested_scope(scope) |> Map.put(:in_entry, true)
 
     case primary_key(nested.resource_name, scope.auix) do
       [] -> %{nested | read_only: :as_sent}
@@ -206,16 +219,20 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
 
   defp nested_rejected(_field, scope), do: scope.rejected
 
-  # The record a nested form edits gives its primary key and the values the form does not offer.
-  # A new nested record has neither.
+  # The record a nested form edits gives its primary key and the values of its `readonly` inputs,
+  # which a browser submits; a backend may refuse a value the browser never sends. A new nested
+  # record has neither.
   @spec put_record_values(map(), map(), map()) :: map()
   defp put_record_values(params, placed, %{mode: :save, record: %{} = record} = scope) do
     keys = primary_key(scope.resource_name, scope.auix)
 
     if Enum.all?(keys, &(not is_nil(Map.get(record, &1)))) do
       read_only_keys =
-        for {_key, {:read_only, %{key: key, type: type}}} <- placed,
+        for {_key, {:read_only, %{key: key, type: type} = field}} <- placed,
+            Map.get(field, :readonly) == true,
+            Map.get(field, :disabled) != true and Map.get(field, :omitted) != true,
             type not in @input_types and type not in @read_only_types,
+            not displayed_read_only?(field, scope),
             do: key
 
       keys
@@ -299,15 +316,25 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
 
   defp offered?(field, scope) do
     Map.get(field, :readonly) != true and Map.get(field, :disabled) != true and
-      Map.get(field, :omitted) != true and Map.get(field, :type) not in @read_only_types and
-      not BasicHelpers.upload_field?(field) and not displayed_read_only?(field, scope)
+      Map.get(field, :omitted) != true and not BasicHelpers.upload_field?(field) and
+      not displayed_read_only?(field, scope)
   end
 
-  # The default renderer shows a value it has no input for, such as a list of scalars, read-only.
-  # A renderer the field or the resource picks may render an input for it.
+  # The default renderer shows a value it has no input for, such as a list of scalars, read-only,
+  # and renders one-to-many and many-to-one fields without inputs of the parent form. A renderer the
+  # field or the resource picks may render inputs for them.
   @spec displayed_read_only?(Aurora.Uix.Field.t(), map()) :: boolean()
+  defp displayed_read_only?(%{type: type} = field, scope) when type in @read_only_types,
+    do: not custom_rendered?(field, scope)
+
   defp displayed_read_only?(%{html_type: :unimplemented, type: type} = field, scope)
-       when type not in @input_types do
+       when type not in @input_types,
+       do: not custom_rendered?(field, scope)
+
+  defp displayed_read_only?(_field, _scope), do: false
+
+  @spec custom_rendered?(Aurora.Uix.Field.t(), map()) :: boolean()
+  defp custom_rendered?(field, scope) do
     tables =
       BasicHelpers.html_type_renderers(
         %{
@@ -317,10 +344,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormParams do
         :form
       )
 
-    Renderers.default?(field, :form, tables)
+    not Renderers.default?(field, :form, tables)
   end
-
-  defp displayed_read_only?(_field, _scope), do: false
 
   @spec rejected_keys(map()) :: [atom()]
   defp rejected_keys(auix) do

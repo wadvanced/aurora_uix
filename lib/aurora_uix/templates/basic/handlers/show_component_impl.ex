@@ -76,8 +76,6 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
       @doc false
       @impl LiveComponent
       @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
-      # Event values that are not a map do not come from this page.
-      def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false
@@ -133,8 +131,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
   `{:noreply, Socket.t()}` - The updated socket after handling the event.
 
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) ::
+  @spec auix_handle_event(binary(), term(), Socket.t()) ::
           {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
 
   def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket)
       when is_binary(sections_tab_id) do

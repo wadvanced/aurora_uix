@@ -99,8 +99,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
       @doc false
       @impl LiveComponent
       @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
-      # Event values that are not a map do not come from this form.
-      def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+      # A save value that is not a map does not come from this form.
+      def handle_event("save", params, socket) when not is_map(params), do: {:noreply, socket}
 
       # A form whose fields all write under other names submits nothing under its own: it saves
       # with empty params, so `save_entity/2` still runs.
@@ -232,8 +232,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   `{:noreply, Socket.t()}` - The updated socket after handling the event.
 
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) ::
+  @spec auix_handle_event(binary(), term(), Socket.t()) ::
           {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+
   # def auix_handle_event(event, params, %{assigns: %{auix: auix}} = socket) do
   #   entity_params = Map.get(params, auix.module)
   #   handle_event(event, params, entity_params, socket)
@@ -313,28 +317,29 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     {:noreply, auix_route_back(socket)}
   end
 
-  # Only an upload field of the resource is cancelled; the field name is compared as text, so no
-  # atom is built from it. LiveView keeps other entries in `uploads`, which are not uploads.
-  def auix_handle_event(
-        "auix_cancel_upload",
-        %{"field" => field, "ref" => ref},
-        %{assigns: %{auix: auix}} = socket
-      ) do
-    key =
-      auix
-      |> BasicHelpers.upload_fields()
-      |> Enum.find_value(fn upload_field ->
-        if Atom.to_string(upload_field.key) == field, do: upload_field.key
+  # Only an upload the form allows is cancelled, the resource's or one a handler added; the field
+  # name is compared as text, so no atom is built from it. LiveView keeps other entries in
+  # `uploads`, which are not uploads.
+  def auix_handle_event("auix_cancel_upload", %{"field" => field, "ref" => ref}, socket) do
+    upload =
+      socket.assigns
+      |> Map.get(:uploads, %{})
+      |> Enum.find_value(fn
+        {key, %UploadConfig{} = config} when is_atom(key) ->
+          if Atom.to_string(key) == field, do: {key, config}
+
+        _not_an_upload ->
+          nil
       end)
 
     # LiveView raises for a ref it does not hold, such as one already cancelled.
-    case socket.assigns |> Map.get(:uploads, %{}) |> Map.get(key) do
-      %UploadConfig{entries: entries} when key != nil ->
+    case upload do
+      {key, %UploadConfig{entries: entries}} ->
         if Enum.any?(entries, &(&1.ref == ref)),
           do: {:noreply, Phoenix.LiveView.cancel_upload(socket, key, ref)},
           else: {:noreply, socket}
 
-      _not_an_upload ->
+      nil ->
         {:noreply, socket}
     end
   end

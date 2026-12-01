@@ -305,13 +305,16 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   end
 
   # Errors of a value that does not fit its column: Ecto's cast, the driver's encoding (a number
-  # beyond the column's range) and PostgreSQL's data exceptions (class 22, such as a NUL in text).
+  # beyond the column's range) and text PostgreSQL refuses (a NUL, or a character its encoding
+  # lacks). Any other database error, such as a division by zero in the query itself, still raises.
+  @unfit_value_codes ["22021", "22P05"]
+
   @spec unfit_value_error?(Exception.t()) :: boolean()
   defp unfit_value_error?(%Ecto.Query.CastError{}), do: true
   defp unfit_value_error?(%DBConnection.EncodeError{}), do: true
 
-  defp unfit_value_error?(%{__struct__: Postgrex.Error, postgres: %{pg_code: "22" <> _}}),
-    do: true
+  defp unfit_value_error?(%{__struct__: Postgrex.Error, postgres: %{pg_code: code}}),
+    do: code in @unfit_value_codes
 
   defp unfit_value_error?(_error), do: false
 

@@ -339,12 +339,13 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 
 A save keeps only the fields the form layout places that are neither `readonly`, `disabled` nor
 `omitted`; a value the client sends for any other field is dropped before your changeset sees it.
-Keys that start with `_` are kept. Inside an embed or a one-to-one form the rule applies with that
-form's own layout: an `embeds_one` or one-to-one form keeps the values of the record it edits for
-the fields it does not offer. An `embeds_many` entry of a schema without a primary key keeps the
-read-only values it submits, because the backend rebuilds each such entry from the form. A list
-the default renderer shows read-only, such as an array of values, is not saved unless a renderer of
-your own renders an input for it.
+Keys that start with `_` are kept. A field a renderer of your own renders, an embed or association
+included, is saved as that renderer sends it. Inside an embed or a one-to-one form the rule applies
+with that form's own layout: an `embeds_one` or one-to-one form takes its `readonly` values from the
+record it edits. An `embeds_many` entry of a schema without a primary key keeps the read-only values
+it submits, because the backend rebuilds each such entry from the form. A list the default renderer
+shows read-only, such as an array of values, is not saved unless a renderer of your own renders an
+input for it.
 
 ### Field Data
 

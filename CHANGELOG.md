@@ -59,8 +59,8 @@ below; 0.1.8 and 0.2.1 each fix all of them.
   filter condition, section tab, upload or download field, upload reference, toggle-all field,
   record-navigator entry, record id, routing-stack entry or route path is ignored instead of
   stopping the LiveView, and so is an event value that is not a map, or a map where a form field
-  takes a single value. A routing stack keeps only local paths that LiveView can decode and that
-  hold no `#`. A patch to a path another view serves, or no route serves, navigates instead; a
+  takes a single value. A routing stack keeps only local paths that LiveView can decode, query
+  and fragment included, and the stack goes before a fragment. A patch to a path another view serves, or no route serves, navigates instead; a
   record URL with a trailing `/` moves to the next record by a valid path, and a save with nothing
   to go back to returns to the index. An event a view or component does not handle, or one whose
   parameters do not match, changes nothing; before, the form and the show view raised. A value
