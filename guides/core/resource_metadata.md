@@ -339,6 +339,12 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 
 A save keeps only the fields the form layout places that are neither `readonly`, `disabled` nor
 `omitted`; a value the client sends for any other field is dropped before your changeset sees it.
+Keys that start with `_` are kept. Inside an embed or a one-to-one form the rule applies with that
+form's own layout: an `embeds_one` or one-to-one form keeps the values of the record it edits for
+the fields it does not offer. An `embeds_many` entry of a schema without a primary key keeps the
+read-only values it submits, because the backend rebuilds each such entry from the form. A list
+the default renderer shows read-only, such as an array of values, is not saved unless a renderer of
+your own renders an input for it.
 
 ### Field Data
 
@@ -427,7 +433,8 @@ end
   - `{:error, reason}` — displays `reason` as an error flash.
 - `:downloadable?` — **optional** gate callback evaluated when the component mounts or updates.
   Controls whether the file downloads, and whether the Download button is visible; the download
-  event serves only a field the layout renders and this gate allows. Only evaluated when
+  event serves only a field the layout renders, not one it marks `omitted`, and that this gate
+  allows. Only evaluated when
   `:download` is also set.
   Accepts arity 1, 2, or 3 (same dispatch as `:download`). Must return a boolean. When omitted,
   the button is shown whenever `:download` is present and the current field value is non-nil.
