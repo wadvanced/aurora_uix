@@ -45,12 +45,16 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
 
     assert is_binary(render_click(view, "pagination_to_page", %{"page" => %{"a" => "1"}}))
 
-    assert is_binary(
-             render_click(view, "auix_route_forward", %{
-               "route_type" => "navigate",
-               "route_path" => "//elsewhere.example"
-             })
-           )
+    for path <-
+          ["//elsewhere.example", "/\\elsewhere.example", "/\t/elsewhere.example"] ++
+            ["/%09/elsewhere.example", "/products\nx", "/products\rx"] do
+      assert is_binary(
+               render_click(view, "auix_route_forward", %{
+                 "route_type" => "navigate",
+                 "route_path" => path
+               })
+             )
+    end
 
     assert html
            |> LazyHTML.from_document()

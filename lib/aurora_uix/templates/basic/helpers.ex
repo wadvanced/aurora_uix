@@ -41,6 +41,9 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   @action_groups Action.action_groups()
 
+  # What LiveView refuses in a local path; navigating to a path holding one raises.
+  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r"]
+
   @doc """
   Resolves backend-specific per-call options from a LiveView socket for a connector.
 
@@ -487,8 +490,10 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   @doc """
-  Tells whether `path` stays on this site: it starts with one `/` and is not protocol-relative.
-  A path sent by the client is checked with it before the view navigates there.
+  Tells whether `path` stays on this site: it starts with one `/`, is not protocol-relative, and
+  holds none of the characters LiveView refuses in a local path (a backslash, a tab after a `/`,
+  `/%09`, a carriage return or a line feed). A path sent by the client is checked with it before
+  the view navigates there.
 
   ## Parameters
 
@@ -500,8 +505,7 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec local_path?(term()) :: boolean()
   def local_path?("//" <> _rest), do: false
-  def local_path?("/\\" <> _rest), do: false
-  def local_path?("/" <> _rest), do: true
+  def local_path?("/" <> _rest = path), do: not String.contains?(path, @unsafe_path_parts)
   def local_path?(_path), do: false
 
   @doc """
