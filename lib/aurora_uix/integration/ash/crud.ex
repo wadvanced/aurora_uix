@@ -548,7 +548,7 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   defp empty_read!(%Ash.Error.Invalid{errors: [_ | _] = errors} = error, empty, opts) do
     if Enum.all?(errors, &match?(%Ash.Error.Query.InvalidFilterValue{}, &1)) do
       errors
-      |> Enum.map(& &1.value)
+      |> Enum.map(&rejected_value(&1.value))
       |> IntegrationCrud.warn_unfit_values(Keyword.get(opts, :where))
 
       empty
@@ -559,6 +559,11 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
 
   defp empty_read!(error, _empty, _opts) when is_exception(error), do: raise(error)
   defp empty_read!(error, _empty, _opts), do: raise(Ash.Error.to_error_class(error))
+
+  # An operator such as `in` is reported whole; its right side holds the value the `where` gave.
+  @spec rejected_value(term()) :: term()
+  defp rejected_value(%{operator: _operator, right: right}), do: right
+  defp rejected_value(value), do: value
 
   # `Ash.get/3` takes no filter, so the read runs its key filter and `:where` on one query.
   @spec get_where(CrudSpec.t(), term(), keyword(), keyword()) ::

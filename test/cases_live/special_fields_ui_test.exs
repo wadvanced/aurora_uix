@@ -7,6 +7,7 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
   alias Aurora.Uix.Guides.Inventory
   alias Aurora.Uix.Guides.Inventory.Product
   alias Aurora.Uix.Guides.Inventory.ProductLocation
+  alias Aurora.Uix.Integration.Crud
 
   alias Phoenix.LiveViewTest.View
 
@@ -180,6 +181,22 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
 
     assert log =~ ~s(the value "not a number" does not fit :quantity_at_hand)
     refute log =~ "from p0"
+
+    # A list value, which only a configured `where` can hold, is named with its field too.
+    %{socket: %{assigns: %{auix: %{list_function: list_function}}}} =
+      :sys.get_state(uncastable.pid)
+
+    list_log =
+      with_warning_level(fn ->
+        capture_log(fn ->
+          assert [] ==
+                   list_function
+                   |> Crud.apply_list_function(where: [{:id, :in, ["not-a-uuid", "other"]}])
+                   |> list_entries()
+        end)
+      end)
+
+    assert list_log =~ ~s(the value ["not-a-uuid", "other"] does not fit :id)
   end
 
   test "Test filters for many to one", %{conn: conn} do
@@ -347,11 +364,19 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
 
   @spec with_warning_level((-> term())) :: term()
   defp with_warning_level(fun) do
+    level = Logger.level()
     Logger.configure(level: :warning)
-    result = fun.()
-    Logger.configure(level: :error)
-    result
+
+    try do
+      fun.()
+    after
+      Logger.configure(level: level)
+    end
   end
+
+  @spec list_entries(map() | list()) :: list()
+  defp list_entries(%{entries: entries}), do: entries
+  defp list_entries(entries) when is_list(entries), do: entries
 
   @spec submitted_row_count(View.t()) :: non_neg_integer()
   defp submitted_row_count(view) do
