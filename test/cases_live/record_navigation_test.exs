@@ -215,6 +215,20 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
 
     render_click(forwarded, "auix_route_back", %{})
     assert {"/record-navigation-products" <> _, _flash} = assert_redirect(forwarded)
+
+    # A patch entry to a path no route of this view serves navigates back instead.
+    patch_stack =
+      %{values: [%{type: "patch", path: "/no/such/route"}]}
+      |> Jason.encode!()
+      |> :zlib.compress()
+      |> Base.encode64()
+      |> URI.encode_www_form()
+
+    {:ok, stacked, _html} =
+      live(conn, "/record-navigation-products/#{product_4_id}/show?routing_stack=" <> patch_stack)
+
+    render_click(stacked, "auix_route_back", %{})
+    assert {"/no/such/route" <> _, _flash} = assert_redirect(stacked)
   end
 
   test "Test next record in next page", %{conn: conn} do

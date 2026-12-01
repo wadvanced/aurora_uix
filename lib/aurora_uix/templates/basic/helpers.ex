@@ -1594,7 +1594,9 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
          type: :patch,
          path: path
        }) do
-    push_patch(socket, to: route_path_with_stack(path, stack))
+    if patchable?(socket, path),
+      do: push_patch(socket, to: route_path_with_stack(path, stack)),
+      else: push_navigate(socket, to: route_path_with_stack(path, stack))
   end
 
   defp route_to(socket, to: path), do: route_to(socket, %{type: :navigate, path: path})
@@ -1607,6 +1609,38 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   defp route_type(patch: _path), do: :patch
 
   # Builds a complete path with routing stack encoded as a query parameter
+  # LiveView patches only to a path its own root view serves in the same live session, and raises
+  # for any other. A path that reaches another view, or no route, navigates instead: LiveView
+  # turns that into a redirect.
+  @spec patchable?(Socket.t(), binary()) :: boolean()
+  defp patchable?(%Socket{router: router, view: view} = socket, path)
+       when is_atom(router) and not is_nil(router) do
+    %URI{path: route_path} = URI.parse(path)
+
+    segments =
+      for segment <- String.split(route_path || "", "/"), segment != "", do: URI.decode(segment)
+
+    case Phoenix.Router.route_info(router, "GET", segments, host(socket)) do
+      %{phoenix_live_view: {^view, _action, _opts, live_session}} ->
+        same_live_session?(socket, live_session)
+
+      _route ->
+        false
+    end
+  end
+
+  defp patchable?(_socket, _path), do: false
+
+  @spec host(Socket.t()) :: binary() | nil
+  defp host(%Socket{host_uri: %URI{host: host}}), do: host
+  defp host(_socket), do: nil
+
+  @spec same_live_session?(Socket.t(), map()) :: boolean()
+  defp same_live_session?(%Socket{private: private}, %{name: name}),
+    do: Map.get(private, :live_session_name, name) == name
+
+  defp same_live_session?(_socket, _live_session), do: true
+
   @spec route_path_with_stack(binary(), map()) :: binary()
   defp route_path_with_stack(path, routing_stack) do
     query_parameter_separator = if String.contains?(path, "?"), do: "&", else: "?"

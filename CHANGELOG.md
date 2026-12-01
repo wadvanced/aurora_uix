@@ -41,10 +41,10 @@ below; 0.1.8 and 0.2.1 each fix all of them.
 
 - **Malformed client input**: a malformed or out-of-range page number, filter value, section tab,
   upload or download field, toggle-all field, record-navigator entry or route path is ignored
-  instead of stopping the LiveView, and a routing stack keeps only local paths. A value that does
-  not fit its column, from a filter or a configured `where`, matches no record and logs a warning
-  that names the value and its field. Toggle-all lists candidates only for a many-to-many or
-  multiple select of the form.
+  instead of stopping the LiveView, and a routing stack keeps only local paths. A patch to a path
+  another view serves, or no route serves, navigates instead. A value that does not fit its column,
+  from a filter or a configured `where`, matches no record and logs a warning that names the value
+  and its field. Toggle-all lists candidates only for a many-to-many or multiple select of the form.
 - **Clear filters**: a text column returns to its default `contains` condition instead of `equals`.
 - **Refused row delete**: a row delete the backend refuses, such as one an Ash policy forbids, keeps
   the row and shows "Item could not be deleted" instead of stopping the LiveView.

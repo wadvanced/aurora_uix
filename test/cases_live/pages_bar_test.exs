@@ -56,6 +56,15 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
              )
     end
 
+    # A patch to a path no route of this view serves navigates instead.
+    {:ok, patching, _html} = live(conn, "/pages-bar-products")
+
+    assert {:error, {:live_redirect, %{to: "/no/such/route" <> _}}} =
+             render_click(patching, "auix_route_forward", %{
+               "route_type" => "patch",
+               "route_path" => "/no/such/route"
+             })
+
     assert html
            |> LazyHTML.from_document()
            |> LazyHTML.query("#auix-table-pages-bar-products-index tr")
