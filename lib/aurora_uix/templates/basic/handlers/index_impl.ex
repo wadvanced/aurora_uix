@@ -376,16 +376,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         {:noreply, refresh_current_page(socket)}
 
       entity ->
-        delete_opts = backend_socket_opts(socket, auix.delete_function)
-        {:ok, _} = apply_delete_function(auix.delete_function, entity, delete_opts)
-        publish_deleted(auix, [BasicHelpers.primary_key_value(entity, auix.primary_key)])
-
-        {:noreply,
-         socket
-         |> stream_delete(auix.source_key, entity)
-         |> assign_selected_states()
-         |> put_flash(:info, dt("Item deleted successfully"))
-         |> refresh_current_page()}
+        {:noreply, delete_row(socket, entity)}
     end
   end
 
@@ -1044,6 +1035,28 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   defp react_to_change(socket, _form_action, :deleted, _entity_id),
     do: put_flash(socket, :info, dt("Item deleted successfully"))
+
+  # A delete the backend refuses, such as one a policy forbids, keeps the row and says so.
+  @spec delete_row(Socket.t(), struct()) :: Socket.t()
+  defp delete_row(%{assigns: %{auix: auix}} = socket, entity) do
+    delete_opts = backend_socket_opts(socket, auix.delete_function)
+
+    case apply_delete_function(auix.delete_function, entity, delete_opts) do
+      {:ok, _deleted} ->
+        publish_deleted(auix, [BasicHelpers.primary_key_value(entity, auix.primary_key)])
+
+        socket
+        |> stream_delete(auix.source_key, entity)
+        |> assign_selected_states()
+        |> put_flash(:info, dt("Item deleted successfully"))
+        |> refresh_current_page()
+
+      _error ->
+        socket
+        |> put_flash(:error, dt("Item could not be deleted"))
+        |> refresh_current_page()
+    end
+  end
 
   @spec delete_selected(struct() | nil, Aurora.Uix.Integration.Connector.t(), keyword(), list()) ::
           list()

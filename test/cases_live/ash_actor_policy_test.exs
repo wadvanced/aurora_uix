@@ -171,5 +171,14 @@ defmodule Aurora.UixWeb.Test.AshActorPolicyTest do
                has_element?(view, "div[role='alert']") or
                result =~ "error" or result =~ "forbidden" or result =~ "denied"
     end
+
+    test "a delete the policy refuses keeps the row and says so", %{conn: conn} do
+      item = seed_policy_item("refused-delete-item")
+      {:ok, view, _html} = live(conn, "/ash-actor-policy-items")
+
+      assert render_click(view, "delete", %{"id" => item.id}) =~ "Item could not be deleted"
+      assert Process.alive?(view.pid)
+      assert Ash.get!(AshActorTest.PolicyItem, item.id, authorize?: false)
+    end
   end
 end

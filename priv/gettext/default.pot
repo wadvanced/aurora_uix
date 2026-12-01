@@ -132,6 +132,9 @@ msgstr ""
 msgid "Item deleted successfully"
 msgstr ""
 
+msgid "Item could not be deleted"
+msgstr ""
+
 msgid "Clear Filters"
 msgstr ""
 
