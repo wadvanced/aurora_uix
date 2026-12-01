@@ -59,7 +59,7 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest do
     end
 
     edit_layout :product, [] do
-      stacked([:reference, :name, :quantity_initial, :image])
+      stacked([:reference, :name, :quantity_initial, :image, thumbnail: [omitted: true]])
     end
   end
 
@@ -287,6 +287,23 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest do
       assert saved.image == "stored-bytes"
     end
 
+    test "a form that submits nothing under its own name still saves", %{conn: conn} do
+      delete_all_inventory_data()
+
+      product =
+        Repo.insert!(%Product{reference: "empty-save", name: "Empty save", quantity_initial: 0})
+
+      {:ok, view, _html} = live(conn, "/upload-field-products/#{product.id}/edit")
+
+      # The save runs with empty params and leaves the form.
+      view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("save", %{})
+
+      assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:path) ==
+               "/upload-field-products"
+    end
+
     test "an event the form or the show view does not expect leaves the view alive",
          %{conn: conn} do
       delete_all_inventory_data()
@@ -303,9 +320,24 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest do
             {"validate", %{"product" => "x"}},
             {"switch_section", %{"tab-id" => 1}},
             {"auix_cancel_upload", %{"field" => "image", "ref" => "no-such-ref"}},
-            {"auix_download_upload", %{}}
+            {"auix_cancel_upload", %{"field" => "__phoenix_refs_to_names__", "ref" => "x"}},
+            {"auix_download_upload", %{}},
+            {"validate", %{}},
+            {"validate", %{"_target" => ["x"]}},
+            {"validate", %{"product" => %{"name" => %{"a" => "b"}}}},
+            {"save", %{"product" => %{"name" => %{"a" => "b"}}}}
           ] do
         assert is_binary(render_click(form, event, params)), "#{event} #{inspect(params)}"
+      end
+
+      # A hook can push an event value that is not a map.
+      form_module =
+        view.module |> Module.split() |> Enum.drop(-1) |> Kernel.++(["FormComponent"])
+
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, auix: %{}}}
+
+      for event <- ["save", "validate"] do
+        assert {:noreply, ^socket} = Module.concat(form_module).handle_event(event, "x", socket)
       end
 
       {:ok, show_view, _html} = live(conn, "/upload-field-products/#{product.id}/show")
@@ -441,7 +473,7 @@ defmodule Aurora.UixWeb.Test.DownloadUploadFieldTest do
       }
     )
 
-    # In no layout: its file is never served.
+    # Omitted by the form layout and in no show layout: its file is never served.
     field(:thumbnail,
       data: %{
         upload: %{
@@ -486,6 +518,18 @@ defmodule Aurora.UixWeb.Test.DownloadUploadFieldTest do
         render_click(show, "auix_download_upload", %{"field" => field})
         refute_push_event(view, "auix_download", _)
       end
+
+      # A field the form layout omits renders nothing, and its file is not served either.
+      {:ok, form_view, _html} =
+        live(conn, "/download-upload-field-products/#{product.id}/edit")
+
+      refute has_element?(form_view, "input[name='product[thumbnail]']")
+
+      form_view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("auix_download_upload", %{"field" => "thumbnail"})
+
+      refute_push_event(form_view, "auix_download", _)
     end
   end
 

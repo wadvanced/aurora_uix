@@ -4,6 +4,7 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
 
   alias Aurora.Uix.Guides.Accounts
   alias Aurora.Uix.Guides.Accounts.User
+  alias Aurora.Uix.Templates.Basic.EmbedsManyComponent
 
   auix_resource_metadata(:user, context: Accounts, schema: User)
 
@@ -139,6 +140,24 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
   test "Create new user with emails", %{conn: conn} do
     delete_all_accounts_data()
 
-    {:ok, _view, _html} = live(conn, "/embeds-many-users/new")
+    {:ok, view, _html} = live(conn, "/embeds-many-users/new")
+    embeds = with_target(view, ".auix-embeds-many-container")
+
+    # Adding an entry the user has not changed yet leaves the entry form open.
+    render_click(embeds, "toggle-add-embeds", %{})
+
+    assert is_binary(
+             render_click(embeds, "add-embeds-many", %{"email" => "x@y.z", "name" => "N"})
+           )
+
+    # A hook can push an event value that is not a map.
+    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}}}
+
+    assert {:noreply, ^socket} =
+             EmbedsManyComponent.handle_event(
+               "validate",
+               "x",
+               socket
+             )
   end
 end

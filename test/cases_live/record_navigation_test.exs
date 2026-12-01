@@ -245,6 +245,25 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
 
     render_click(stacked, "auix_route_back", %{})
     assert {"/no/such/route" <> _, _flash} = assert_redirect(stacked)
+
+    # A record URL with a trailing slash moves to another record by that record's own path.
+    {:ok, slashed, _html} = live(conn, "/record-navigation-products/#{product_4_id}/show/")
+    render_click(slashed, "read_indexed_entry", %{"page" => "1", "index" => "4"})
+
+    assert slashed |> assert_patch() |> URI.parse() |> Map.fetch!(:path) ==
+             "/record-navigation-products/#{product_5_id}/show"
+
+    # A link whose stack is malformed leaves a form nothing to go back to: a save returns to
+    # the index.
+    {:ok, editing, _html} =
+      live(conn, "/record-navigation-products/#{product_4_id}/edit?routing_stack=x")
+
+    editing
+    |> form("#auix-product-form", product: %{name: "Renamed by link", quantity_initial: 1})
+    |> render_submit()
+
+    {saved_to, _flash} = assert_redirect(editing)
+    assert URI.parse(saved_to).path == "/record-navigation-products"
   end
 
   test "Test next record in next page", %{conn: conn} do

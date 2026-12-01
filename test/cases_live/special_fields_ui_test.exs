@@ -8,6 +8,8 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
   alias Aurora.Uix.Guides.Inventory.Product
   alias Aurora.Uix.Guides.Inventory.ProductLocation
   alias Aurora.Uix.Integration.Crud
+  alias Aurora.Uix.Integration.Ctx.Crud, as: CtxCrud
+  alias Aurora.Uix.Integration.Ctx.CrudSpec, as: CtxCrudSpec
 
   alias Phoenix.LiveViewTest.View
 
@@ -167,6 +169,15 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
 
     assert submitted_row_count(by_map) == total
 
+    # The "-" condition of a boolean field filters nothing, whatever value comes with it.
+    {unconditioned, _locations} = prepare_filters_test(conn)
+
+    unconditioned
+    |> set_filter_change(:filter_condition, :inactive, "")
+    |> set_filter_change(:filter_from, :inactive, "x")
+
+    assert submitted_row_count(unconditioned) == total
+
     {uncastable, _locations} = prepare_filters_test(conn)
 
     uncastable
@@ -197,6 +208,26 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
       end)
 
     assert list_log =~ ~s(the value ["not-a-uuid", "other"] does not fit :id)
+  end
+
+  # Ecto only: the Ecto CRUD module turns these database errors into no record itself.
+  test "an Ecto read with an id or a value that does not fit its column finds nothing" do
+    delete_all_inventory_data()
+    create_sample_products(1, :test)
+    get = %CtxCrudSpec{function_spec: &Inventory.get_product/2}
+    list = %CtxCrudSpec{function_spec: &Inventory.list_products/1}
+
+    assert CtxCrud.get(get, nil, []) == nil
+
+    log =
+      with_warning_level(fn ->
+        capture_log(fn ->
+          # A NUL the text column refuses.
+          assert CtxCrud.list(list, where: [{:name, :eq, "a" <> <<0>> <> "b"}]) == []
+        end)
+      end)
+
+    assert log =~ "a value does not fit its column"
   end
 
   test "Test filters for many to one", %{conn: conn} do

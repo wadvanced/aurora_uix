@@ -339,5 +339,28 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
 
     [created] = Inventory.list_product_transactions(where: [type: "test-type-parent"])
     assert created.product_id == mine.id
+
+    # A parent the parent resource's own read does not return is not taken from the URL.
+    unknown = Ecto.UUID.generate()
+
+    {:ok, unknown_view, _html} =
+      live(
+        conn,
+        "/association/one_to_many/layout/product_transactions/new?related_key=product_id&parent_id=#{unknown}"
+      )
+
+    unknown_view
+    |> element("#auix-product_transaction-form")
+    |> render_submit(%{
+      "product_transaction" => %{
+        "product_id" => mine.id,
+        "type" => "test-type-unknown",
+        "quantity" => "4",
+        "cost" => "1"
+      }
+    })
+
+    [unknown_child] = Inventory.list_product_transactions(where: [type: "test-type-unknown"])
+    assert unknown_child.product_id == mine.id
   end
 end

@@ -173,7 +173,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
       @doc false
       @impl LiveView
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+      # Event values that are not a map do not come from this page.
+      def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false
@@ -563,7 +565,16 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   def auix_handle_event("index-layout-change", _params, socket), do: {:noreply, socket}
 
-  def auix_handle_event("selected-toggle_all", params, socket) do
+  # A toggle-all reads every page; one already running is not started again.
+  def auix_handle_event(
+        "selected-toggle_all",
+        _params,
+        %{assigns: %{auix: %{selection: %{toggle_all_mode: mode}}}} = socket
+      )
+      when mode != :none,
+      do: {:noreply, socket}
+
+  def auix_handle_event("selected-toggle_all", params, socket) when is_map(params) do
     state? = Map.get(params, "state", "false") == "true"
 
     {:noreply, assign_async_selected_toggle_all(socket, state?)}
@@ -859,10 +870,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
         live_action_suffix = get_live_action_suffix(socket)
 
-        {:noreply,
-         push_patch(new_socket,
-           to: "/#{uri_path}/#{found_id}/#{live_action_suffix}"
-         )}
+        # The id is one path segment; a path the view does not serve navigates instead.
+        segment = found_id |> to_string() |> URI.encode(&URI.char_unreserved?/1)
+
+        {:noreply, patch_or_navigate(new_socket, "/#{uri_path}/#{segment}/#{live_action_suffix}")}
     end
   end
 
@@ -1016,16 +1027,18 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp react_to_open_entity(socket, _event), do: socket
 
   @spec react_to_change(Socket.t(), atom(), Event.action(), term()) :: Socket.t()
-  # The record is read again within the index's `where`: an update that moves it out closes the view.
-  defp react_to_change(%{assigns: %{auix: auix}} = socket, :show, :updated, entity_id) do
+  # The record is read again within the index's `where`: an update that moves it out closes the
+  # view, the form too, so it cannot save the record again.
+  defp react_to_change(%{assigns: %{auix: auix}} = socket, live_action, :updated, entity_id) do
     get_opts =
       socket
       |> backend_socket_opts(auix.get_function)
       |> Keyword.put(:preload, auix.preload)
 
-    case get_reachable(socket, entity_id, get_opts) do
-      nil -> assign_record_entity(nil, socket, %{})
-      entity -> assign_auix(socket, :entity, entity)
+    case {get_reachable(socket, entity_id, get_opts), live_action} do
+      {nil, _live_action} -> assign_record_entity(nil, socket, %{})
+      {entity, :show} -> assign_auix(socket, :entity, entity)
+      {_entity, _form_action} -> put_flash(socket, :info, "#{auix.name} updated successfully")
     end
   end
 
@@ -1034,9 +1047,6 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     |> put_flash(:info, dt("Item deleted successfully"))
     |> push_patch(to: "/#{auix.uri_path}")
   end
-
-  defp react_to_change(%{assigns: %{auix: auix}} = socket, _form_action, :updated, _entity_id),
-    do: put_flash(socket, :info, "#{auix.name} updated successfully")
 
   defp react_to_change(socket, _form_action, :deleted, _entity_id),
     do: put_flash(socket, :info, dt("Item deleted successfully"))
@@ -1628,6 +1638,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
       {_key, %{condition: :in} = filter} ->
         is_nil(filter.from) or filter.from == ""
+
+      # The "-" option chooses no condition: the field does not filter.
+      {_key, %{condition: nil}} ->
+        true
 
       {_key, filter} ->
         is_nil(filter.from)

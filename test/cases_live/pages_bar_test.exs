@@ -178,10 +178,27 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
           {"read_indexed_entry", %{"page" => "1"}},
           {"pagination_next", %{"pagination_disabled?" => true, "items_per_page" => "abc"}},
           {"pagination_previous", %{"pagination_disabled?" => true, "items_per_page" => 0}},
-          {"selected-toggle_all", %{"state" => %{}}}
+          {"selected-toggle_all", %{"state" => %{}}},
+          {"delete", %{"id" => nil}},
+          {"auix_route_forward",
+           %{"route_type" => "patch", "route_path" => "/pages-bar-products#x=%FF"}}
         ] do
       assert is_binary(render_click(view, event, params)), "#{event} #{inspect(params)}"
     end
+
+    # A hook can push an event value that is not a map.
+    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, auix: %{}}}
+
+    for event <- ["pagination_next", "pagination_previous", "selected-toggle_all", "x"] do
+      assert {:noreply, ^socket} = view.module.handle_event(event, "x", socket)
+    end
+
+    # A toggle-all reads every page: while one runs, another is not started.
+    running =
+      put_in(socket.assigns.auix[:selection], %Aurora.Uix.Selection{toggle_all_mode: :check})
+
+    assert {:noreply, ^running} =
+             view.module.handle_event("selected-toggle_all", %{"state" => "true"}, running)
 
     # A record route takes no pagination event.
     product_id = get_in(products, ["id_test-1", Access.key!(:id)])

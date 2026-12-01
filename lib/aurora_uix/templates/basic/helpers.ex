@@ -41,8 +41,17 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   @action_groups Action.action_groups()
 
-  # What LiveView refuses in a local path; navigating to a path holding one raises.
-  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r"]
+  # What LiveView refuses in a local path, where navigating to a path holding one raises, and `#`:
+  # LiveView decodes what follows it as the query, and no route the views build carries one.
+  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r", "#"]
+
+  # Fields whose renderer renders the layout of another resource inside the view.
+  @nested_layout_types [
+    :embeds_one,
+    :embeds_many,
+    :one_to_one_association,
+    :many_to_one_association
+  ]
 
   @doc """
   Resolves backend-specific per-call options from a LiveView socket for a connector.
@@ -207,8 +216,8 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
         },
         default
       ) do
-    related_key
-    |> one_to_many_parent_key(socket.assigns[:auix])
+    socket.assigns[:auix]
+    |> one_to_many_parent_key(related_key)
     |> maybe_set_related_to_new_entity(socket, parent_id, default)
   end
 
@@ -356,8 +365,8 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec assign_auix_sections(Socket.t(), binary(), binary()) :: Socket.t()
   def assign_auix_sections(%{assigns: assigns} = socket, sections_id, tab_id) do
-    # The ids come from the client: only a tab of the layout is stored.
-    if layout_tab?(assigns.auix[:layout_tree], sections_id, tab_id) do
+    # The ids come from the client: only a tab of the layout, or of a layout it renders, is stored.
+    if layout_tab?(assigns.auix || %{}, sections_id, tab_id) do
       assigns.auix
       |> Map.get(:_sections)
       |> Map.put(sections_id, tab_id)
@@ -381,7 +390,15 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec assign_auix_current_path(Socket.t(), binary() | URI.t() | nil) :: Socket.t()
   def assign_auix_current_path(socket, url) do
-    assign_auix(socket, :_current_path, url |> URI.parse() |> Map.get(:path))
+    # The router also serves a path with a trailing `/`; the views build theirs without it.
+    path =
+      case url |> URI.parse() |> Map.get(:path) do
+        "/" -> "/"
+        path when is_binary(path) -> String.replace_trailing(path, "/", "")
+        path -> path
+      end
+
+    assign_auix(socket, :_current_path, path)
   end
 
   @doc """
@@ -497,8 +514,8 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   @doc """
   Tells whether `path` stays on this site: it starts with one `/`, is not protocol-relative, and
   holds none of the characters LiveView refuses in a local path (a backslash, a tab after a `/`,
-  `/%09`, a carriage return or a line feed). A path sent by the client is checked with it before
-  the view navigates there.
+  `/%09`, a carriage return or a line feed) nor a `#`, and its path and query decode. A path sent
+  by the client is checked with it before the view navigates there.
 
   ## Parameters
 
@@ -812,6 +829,25 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   @doc """
+  Patches to a path the LiveView serves in its live session, or navigates to it otherwise.
+
+  ## Parameters
+
+  - `socket` (Phoenix.LiveView.Socket.t()) - The LiveView socket.
+  - `path` (binary()) - The path to go to.
+
+  ## Returns
+
+  Phoenix.LiveView.Socket.t() - Socket with the patch or the navigation pushed.
+  """
+  @spec patch_or_navigate(Socket.t(), binary()) :: Socket.t()
+  def patch_or_navigate(socket, path) do
+    if patchable?(socket, path),
+      do: push_patch(socket, to: path),
+      else: push_navigate(socket, to: path)
+  end
+
+  @doc """
   Handles backward navigation by popping the last route from the stack.
 
   ## Parameters
@@ -824,9 +860,17 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec auix_route_back(Socket.t()) :: Socket.t()
   def auix_route_back(%{assigns: %{auix: %{routing_stack: routing_stack} = auix}} = socket) do
-    current_path = Map.get(auix, :_current_path, "")
+    current_path = Map.get(auix, :_current_path) || ""
 
-    fallback_path = determine_fallback_path(current_path)
+    # A view with no current path to fall back from falls back to the index.
+    fallback_path =
+      case determine_fallback_path(current_path) do
+        %{path: ""} = route when is_binary(:erlang.map_get(:uri_path, auix)) ->
+          %{route | path: "/#{auix.uri_path}"}
+
+        route ->
+          route
+      end
 
     {new_navigation_stack, back_path} = Stack.pop(routing_stack, fallback_path)
 
@@ -1459,7 +1503,7 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     # Only a field the layout renders, and whose `downloadable?` allows it, is served: the button
     # is not the only way to send the event.
     with %{} = field <- auix |> upload_fields() |> Enum.find(&(to_string(&1.key) == field_str)),
-         true <- layout_field?(auix[:layout_tree], to_string(field.key)),
+         true <- rendered_field?(auix, field.key),
          true <- Map.get(auix[:upload_downloadable] || %{}, field.key) == true do
       value = Map.get(auix[:entity] || %{}, field.key)
       download_fn = get_in(field, [:data, :upload, :download])
@@ -1558,24 +1602,32 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   @spec maybe_set_related_to_new_entity(
-          binary | nil,
+          {atom(), [atom()]} | nil,
           Socket.t(),
-          binary | nil,
+          term(),
           struct
         ) :: Socket.t()
-  defp maybe_set_related_to_new_entity(related_key, socket, parent_id, default)
-       when is_nil(related_key) or not is_binary(parent_id),
+  defp maybe_set_related_to_new_entity(nil, socket, _parent_id, default),
+    do: assign_auix(socket, :entity, default)
+
+  defp maybe_set_related_to_new_entity(_parent_key, socket, parent_id, default)
+       when not is_binary(parent_id),
        do: assign_auix(socket, :entity, default)
 
-  # A new child takes the parent's key. A record read from the backend keeps its values: the key
+  # A new child takes the parent's key only when the parent's own read, within its `where`, finds
+  # that parent: the id comes from the URL. A record read from the backend keeps its values: the key
   # is only marked read-only when it already holds that parent.
-  defp maybe_set_related_to_new_entity(related_key, socket, parent_id, default) do
+  defp maybe_set_related_to_new_entity({related_key, parents}, socket, parent_id, default) do
     cond do
       socket.assigns[:live_action] == :new or socket.assigns[:action] == :new ->
-        default
-        |> struct(%{related_key => parent_id})
-        |> then(&assign_auix(socket, :entity, &1))
-        |> assign_auix(:one_to_many_related_key, related_key)
+        if parent_reachable?(socket, parents, parent_id) do
+          default
+          |> struct(%{related_key => parent_id})
+          |> then(&assign_auix(socket, :entity, &1))
+          |> assign_auix(:one_to_many_related_key, related_key)
+        else
+          assign_auix(socket, :entity, default)
+        end
 
       to_string(Map.get(default, related_key)) == parent_id ->
         socket
@@ -1587,30 +1639,74 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     end
   end
 
-  # `related_key` comes from the URL. It is accepted only as the key a one-to-many field of a
-  # resource keeps on this one: the key its new and edit links send.
-  @spec one_to_many_parent_key(term(), map() | nil) :: atom() | nil
-  defp one_to_many_parent_key(related_key, %{configurations: configurations, resource_name: name})
-       when is_binary(related_key) do
-    configurations
-    |> Map.values()
-    |> Enum.flat_map(
-      &(&1
-        |> Map.get(:resource_config, %{})
-        |> Map.get(:fields, %{})
-        |> Map.values())
-    )
-    |> Enum.find_value(fn
-      %{type: :one_to_many_association, data: %{resource: ^name, related_key: key}}
-      when is_atom(key) ->
-        if Atom.to_string(key) == related_key, do: key
+  @spec parent_reachable?(Socket.t(), [atom()], binary()) :: boolean()
+  defp parent_reachable?(%{assigns: %{auix: auix}} = socket, parents, parent_id) do
+    Enum.any?(parents, fn parent ->
+      configuration = Map.get(auix.configurations, parent, %{})
 
-      _field ->
-        nil
+      case Map.get(configuration, :parsed_opts, %{}) do
+        %{get_function: %Connector{} = get_function} ->
+          opts =
+            socket
+            |> backend_socket_opts(get_function)
+            |> put_list_where(configuration)
+
+          apply_get_function(get_function, parent_id, opts) != nil
+
+        _no_get ->
+          false
+      end
     end)
   end
 
-  defp one_to_many_parent_key(_related_key, _auix), do: nil
+  # The `where` a resource's index lists with: its index layout's, or else its metadata's.
+  @spec put_list_where(keyword(), map()) :: keyword()
+  defp put_list_where(opts, configuration) do
+    resource_where =
+      configuration |> Map.get(:resource_config, %{}) |> Map.get(:opts, []) |> Keyword.get(:where)
+
+    layout_where =
+      configuration
+      |> Map.get(:layout_trees, %{})
+      |> Map.get(:index, %{})
+      |> Map.get(:opts, [])
+      |> Keyword.get(:where)
+
+    case where_list(layout_where || resource_where) do
+      [] -> opts
+      where -> Keyword.put(opts, :where, where)
+    end
+  end
+
+  @spec where_list(term()) :: list()
+  defp where_list(nil), do: []
+  defp where_list(conditions) when is_list(conditions), do: conditions
+  defp where_list(conditions) when is_non_struct_map(conditions), do: Map.to_list(conditions)
+  defp where_list(condition), do: [condition]
+
+  # `related_key` comes from the URL. It is accepted only as the key a one-to-many field of a
+  # resource keeps on this one: the key its new and edit links send. The resources holding that
+  # field are the possible parents.
+  @spec one_to_many_parent_key(map() | nil, term()) :: {atom(), [atom()]} | nil
+  defp one_to_many_parent_key(%{configurations: configurations, resource_name: name}, related_key)
+       when is_binary(related_key) do
+    matches =
+      for {parent, configuration} <- configurations,
+          %{type: :one_to_many_association, data: %{resource: ^name, related_key: key}} <-
+            configuration
+            |> Map.get(:resource_config, %{})
+            |> Map.get(:fields, %{})
+            |> Map.values(),
+          is_atom(key) and Atom.to_string(key) == related_key,
+          do: {key, parent}
+
+    case matches do
+      [] -> nil
+      [{key, _parent} | _rest] -> {key, matches |> Enum.map(&elem(&1, 1)) |> Enum.uniq()}
+    end
+  end
+
+  defp one_to_many_parent_key(_auix, _related_key), do: nil
 
   # The field nodes a layout places, at any depth.
   @spec layout_field_nodes(term()) :: list()
@@ -1624,42 +1720,78 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   defp layout_field_nodes(_node), do: []
 
-  # Whether a section of the layout is the tab `tab_id` of the sections container `sections_id`.
-  @spec layout_tab?(term(), term(), term()) :: boolean()
-  defp layout_tab?(%{config: config, inner_elements: inner_elements}, sections_id, tab_id) do
+  # Whether a section of the layout is the tab `tab_id` of the sections container `sections_id`, or
+  # a section of a layout the form or show view renders inside it: an embed, a one-to-one form or a
+  # many-to-one group switch their tabs through the view's own component.
+  @spec layout_tab?(map(), term(), term()) :: boolean()
+  defp layout_tab?(auix, sections_id, tab_id) do
+    auix
+    |> rendered_layouts()
+    |> Enum.any?(&section_tab?(&1, sections_id, tab_id))
+  end
+
+  @spec rendered_layouts(map()) :: [term()]
+  defp rendered_layouts(%{layout_tree: nil}), do: []
+
+  defp rendered_layouts(%{layout_tree: layout_tree} = auix) do
+    seen = auix |> Map.get(:resource_name) |> List.wrap() |> MapSet.new()
+    collect_layouts([{layout_tree, Map.get(auix, :resource_name)}], seen, auix, [])
+  end
+
+  defp rendered_layouts(_auix), do: []
+
+  @spec collect_layouts([{term(), atom()}], MapSet.t(), map(), [term()]) :: [term()]
+  defp collect_layouts([], _seen, _auix, layouts), do: layouts
+
+  defp collect_layouts([{layout, resource_name} | rest], seen, auix, layouts) do
+    configurations = Map.get(auix, :configurations, %{})
+
+    nested =
+      for %{name: key} = node <- layout_field_nodes(layout),
+          is_atom(key),
+          %{type: type, data: %{resource: resource}} <- [
+            get_field(node, configurations, resource_name)
+          ],
+          type in @nested_layout_types,
+          is_atom(resource) and not is_nil(resource),
+          not MapSet.member?(seen, resource),
+          uniq: true,
+          do: resource
+
+    nested_layouts =
+      Enum.map(nested, &{get_layout(auix, &1, Map.get(auix, :layout_type)), &1})
+
+    collect_layouts(rest ++ nested_layouts, Enum.into(nested, seen), auix, [layout | layouts])
+  end
+
+  @spec section_tab?(term(), term(), term()) :: boolean()
+  defp section_tab?(%{config: config, inner_elements: inner_elements}, sections_id, tab_id) do
     (Keyword.keyword?(config) and config[:sections_id] == sections_id and
-       config[:tab_id] == tab_id) or layout_tab?(inner_elements, sections_id, tab_id)
+       config[:tab_id] == tab_id) or section_tab?(inner_elements, sections_id, tab_id)
   end
 
-  defp layout_tab?(%{inner_elements: inner_elements}, sections_id, tab_id),
-    do: layout_tab?(inner_elements, sections_id, tab_id)
+  defp section_tab?(%{inner_elements: inner_elements}, sections_id, tab_id),
+    do: section_tab?(inner_elements, sections_id, tab_id)
 
-  defp layout_tab?(nodes, sections_id, tab_id) when is_list(nodes),
-    do: Enum.any?(nodes, &layout_tab?(&1, sections_id, tab_id))
+  defp section_tab?(nodes, sections_id, tab_id) when is_list(nodes),
+    do: Enum.any?(nodes, &section_tab?(&1, sections_id, tab_id))
 
-  defp layout_tab?(_node, _sections_id, _tab_id), do: false
+  defp section_tab?(_node, _sections_id, _tab_id), do: false
 
-  @doc """
-  Lists the keys of the fields the form layout offers for editing: placed by the layout, and
-  neither read-only, disabled nor omitted.
+  # Whether the layout the socket renders places the field and renders it: an omitted field keeps
+  # its node but renders nothing.
+  @spec rendered_field?(map(), atom()) :: boolean()
+  defp rendered_field?(auix, key) do
+    configurations = Map.get(auix, :configurations, %{})
 
-  ## Parameters
-  - `auix` (map()) - The form's `auix` assigns, with `layout_tree`, `configurations` and
-    `resource_name`.
-
-  ## Returns
-  `[binary()]` - The field keys, as text.
-  """
-  @spec editable_field_keys(map()) :: [binary()]
-  def editable_field_keys(%{layout_tree: layout_tree} = auix) when is_map(layout_tree) do
-    for %{name: key} = node <- layout_field_nodes(layout_tree),
-        is_atom(key),
-        field = get_field(node, auix.configurations, auix.resource_name),
-        field.readonly != true and field.disabled != true and field.omitted != true,
-        do: Atom.to_string(key)
+    auix
+    |> Map.get(:layout_tree)
+    |> layout_field_nodes()
+    |> Enum.any?(fn node ->
+      node.name == key and
+        get_field(node, configurations, Map.get(auix, :resource_name)).omitted != true
+    end)
   end
-
-  def editable_field_keys(_auix), do: []
 
   # Adds a path to the forward navigation stack and updates last route path in assigns
   @spec add_forward_path(Socket.t(), binary(), keyword()) ::

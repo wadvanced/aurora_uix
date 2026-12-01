@@ -75,7 +75,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
 
       @doc false
       @impl LiveComponent
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+      # Event values that are not a map do not come from this page.
+      def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false

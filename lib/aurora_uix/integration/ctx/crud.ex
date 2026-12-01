@@ -31,6 +31,8 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   alias Aurora.Uix.Integration.Crud, as: IntegrationCrud
   alias Aurora.Uix.Integration.Ctx.CrudSpec
 
+  require Logger
+
   @doc """
   Lists resources using the provided CrudSpec function.
 
@@ -54,11 +56,15 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   def list(%CrudSpec{function_spec: function_spec}, opts) do
     function_spec.(opts)
   rescue
-    # A value that does not cast to its column, from a configured `where` or the filter bar; the
-    # read returns no records instead of crashing.
-    error in Ecto.Query.CastError ->
-      IntegrationCrud.warn_unfit_values([error.value], Keyword.get(opts, :where))
-      empty_list(opts)
+    # A value that does not fit its column, from a configured `where` or the filter bar; the read
+    # returns no records instead of crashing.
+    error ->
+      if unfit_value_error?(error) do
+        warn_unfit_value(error, Keyword.get(opts, :where))
+        empty_list(opts)
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   @doc """
@@ -87,9 +93,13 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   def to_page(_crud_spec, pagination, page, _opts) do
     CtxCore.to_page(pagination, page)
   rescue
-    error in Ecto.Query.CastError ->
-      IntegrationCrud.warn_unfit_values([error.value], Keyword.get(pagination.opts, :where))
-      %{pagination | entries: [], page: page}
+    error ->
+      if unfit_value_error?(error) do
+        warn_unfit_value(error, Keyword.get(pagination.opts, :where))
+        %{pagination | entries: [], page: page}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   @doc """
@@ -103,8 +113,9 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
 
   ## Returns
 
-  struct() | nil - The retrieved resource, or `nil` when it is not found or the id does not cast to
-  the key.
+  struct() | nil - The retrieved resource, or `nil` when it is not found, the id is `nil`, or the id
+  does not fit the key (it does not cast, is out of the column's range, or holds a character the
+  database refuses).
 
   ## Examples
 
@@ -114,12 +125,15 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   """
   @impl true
   @spec get(CrudSpec.t(), term(), keyword()) :: struct() | nil
+  def get(_crud_spec, nil, _opts), do: nil
+
   def get(%CrudSpec{function_spec: function_spec}, id, opts) do
     function_spec.(id, opts)
   rescue
-    # An id from the URL or an event that does not cast to the key, such as "abc" for an integer
-    # key, names no record.
-    Ecto.Query.CastError -> nil
+    # An id from the URL or an event that does not fit the key, such as "abc" or a number beyond
+    # the column's range for an integer key, names no record.
+    error ->
+      if unfit_value_error?(error), do: nil, else: reraise(error, __STACKTRACE__)
   end
 
   @doc """
@@ -288,5 +302,28 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
           per_page: Map.get(paginate, :per_page)
         }
     end
+  end
+
+  # Errors of a value that does not fit its column: Ecto's cast, the driver's encoding (a number
+  # beyond the column's range) and PostgreSQL's data exceptions (class 22, such as a NUL in text).
+  @spec unfit_value_error?(Exception.t()) :: boolean()
+  defp unfit_value_error?(%Ecto.Query.CastError{}), do: true
+  defp unfit_value_error?(%DBConnection.EncodeError{}), do: true
+
+  defp unfit_value_error?(%{__struct__: Postgrex.Error, postgres: %{pg_code: "22" <> _}}),
+    do: true
+
+  defp unfit_value_error?(_error), do: false
+
+  # Only Ecto's cast error names the value; the others are logged without it.
+  @spec warn_unfit_value(Exception.t(), list() | nil) :: :ok
+  defp warn_unfit_value(%Ecto.Query.CastError{value: value}, where),
+    do: IntegrationCrud.warn_unfit_values([value], where)
+
+  defp warn_unfit_value(_error, _where) do
+    Logger.warning(
+      "aurora_uix: a read returned no records because a value does not fit its column. " <>
+        "The value comes from a `where` the layout or resource configures, or from the filter bar."
+    )
   end
 end

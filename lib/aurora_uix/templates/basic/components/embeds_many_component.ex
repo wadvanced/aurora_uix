@@ -51,6 +51,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
     ]
 
   alias Aurora.Uix.Templates.Basic.Actions.EmbedsMany, as: EmbedsManyActions
+  alias Aurora.Uix.Templates.Basic.Handlers.FormParams
   alias Aurora.Uix.Templates.Basic.Renderer
 
   alias Phoenix.LiveView.JS
@@ -208,8 +209,10 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   `{:noreply, Phoenix.LiveView.Socket.t()}` with unchanged socket state.
   """
   @impl Phoenix.LiveComponent
-  @spec handle_event(String.t(), map(), Phoenix.LiveView.Socket.t()) ::
+  @spec handle_event(String.t(), term(), Phoenix.LiveView.Socket.t()) ::
           {:noreply, Phoenix.LiveView.Socket.t()}
+  # Event values that are not a map do not come from this page.
+  def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
 
   def handle_event(
         "toggle-add-embeds",
@@ -232,7 +235,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
 
   def handle_event("validate", params, %{assigns: %{auix: auix, field: field}} = socket) do
     params =
-      cast_params(params)
+      cast_params(params, auix)
 
     change_opts = backend_socket_opts(socket, auix.change_function)
 
@@ -259,7 +262,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
         %{assigns: %{auix: %{new_entry_form: %{action: action}}}} = socket
       )
       when is_nil(action) do
-    {:no_reply, socket}
+    {:noreply, socket}
   end
 
   def handle_event(
@@ -450,8 +453,8 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   defp convert_to_map(nil), do: nil
 
   @spec add_embed_entry_changes(map(), atom(), map()) :: list()
-  defp add_embed_entry_changes(%{form: form}, field_key, params) do
-    params = cast_params(params)
+  defp add_embed_entry_changes(%{form: form} = auix, field_key, params) do
+    params = cast_params(params, auix)
 
     form
     |> get_entries(field_key)
@@ -460,11 +463,14 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
     |> Enum.reverse()
   end
 
-  @spec cast_params(map()) :: map()
-  defp cast_params(params) do
+  # The new entry's own form keys are left out, and a value no input of its field renders is
+  # dropped, so the entry renders again.
+  @spec cast_params(map(), map()) :: map()
+  defp cast_params(params, auix) do
     params
-    |> Enum.reject(fn {key, _value} -> String.starts_with?(key, "_") end)
+    |> Enum.reject(fn {key, _value} -> key |> to_string() |> String.starts_with?("_") end)
     |> Map.new()
+    |> then(&FormParams.for_validate(auix, &1))
   end
 
   # Maps a field definition to a tuple of field name and default value.

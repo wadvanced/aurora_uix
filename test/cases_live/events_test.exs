@@ -297,6 +297,19 @@ defmodule Aurora.UixWeb.Test.EventsTest do
       assert has_element?(view, "#auix-product-discard-confirm-modal")
     end
 
+    test "closes when the re-read within the where finds nothing", %{conn: conn} do
+      delete_all_inventory_data()
+      %{"id_test-1" => product} = create_sample_products(1, :test)
+      {:ok, view, _} = live(conn, "/events-products/#{product.id}/edit")
+      Inventory.delete_product(product)
+
+      # The form closes, so it cannot save the record again.
+      Events.updated(product)
+
+      assert_patch(view, "/events-products")
+      assert has_element?(view, "#flash-error", "Item not found")
+    end
+
     test "stays open and reports a delete", %{conn: conn} do
       delete_all_inventory_data()
       %{"id_test-1" => product} = create_sample_products(1, :test)

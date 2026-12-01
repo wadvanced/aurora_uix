@@ -58,6 +58,24 @@ defmodule Aurora.Uix.Renderers do
     do: slot(field, layout_type) || table_pick(field, tables) || default_fn()
 
   @doc """
+  Tells whether `field` renders with the default renderer in the given layout type: neither one
+  of the field's slots nor an entry of `tables` or of the application config picks another.
+
+  ## Parameters
+
+  - `field` (map()) - The field.
+  - `layout_type` (Aurora.Uix.Renderer.layout_type()) - The layout type.
+  - `tables` ([map()]) - The `html_type => renderer` tables, as for `resolve/3`.
+
+  ## Returns
+
+  boolean() - `true` when `resolve/3` would return the default renderer.
+  """
+  @spec default?(map(), Aurora.Uix.Renderer.layout_type(), [map()]) :: boolean()
+  def default?(field, layout_type, tables),
+    do: is_nil(slot(field, layout_type) || table_pick(field, tables))
+
+  @doc """
   Renders `assigns` with the default renderer. Used by predefined renderers to delegate
   a layout type they do not specialise.
   """
