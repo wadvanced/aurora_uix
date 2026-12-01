@@ -302,6 +302,8 @@ event without the button:
 | `remove_selected_action: :default_selected_delete_all` in `index_columns` | `"selected-delete_all"` |
 | `remove_row_action: :default_row_delete` on a one-to-many field | `"auix_delete_child"` |
 
+A one-to-many field that the form layout leaves out refuses `"auix_delete_child"` as well.
+
 `replace_row_action: {:default_row_delete, ...}` and
 `replace_selected_action: {:default_selected_delete_all, ...}` keep the name, so the library still
 deletes for the replacement. A delete action of your own, under another name, deletes in its own

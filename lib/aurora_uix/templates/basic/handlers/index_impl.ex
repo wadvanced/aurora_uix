@@ -887,10 +887,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     |> find_layout_field(key)
   end
 
-  # Removing the row delete action from the field's layout also refuses the event, which a client
-  # can still send.
+  # Only a list the form shows, with its row delete kept, deletes: a field the form layout leaves
+  # out, or whose row delete it removed, refuses the event, which a client can still send.
   @spec child_row_delete?(TreePath.t() | nil) :: boolean()
-  defp child_row_delete?(nil), do: true
+  defp child_row_delete?(nil), do: false
 
   defp child_row_delete?(%TreePath{opts: opts}),
     do: {:remove_row_action, :default_row_delete} not in opts

@@ -40,6 +40,31 @@ defmodule Aurora.UixWeb.Test.AssociationMany2OneUILayoutTest do
     |> validate_product_locations()
   end
 
+  test "a child delete for a list the form layout leaves out deletes nothing", %{conn: conn} do
+    delete_all_inventory_data()
+
+    product_id =
+      1
+      |> create_sample_products_with_transactions(1, :test)
+      |> List.first()
+      |> elem(1)
+      |> Map.get(:id)
+
+    [transaction] = Inventory.list_product_transactions(where: [product_id: product_id])
+
+    {:ok, view, _html} =
+      live(conn, "/association-many_to_one-layout-products/#{product_id}/edit")
+
+    refute has_element?(view, "div[name='auix-one_to_many-product']")
+
+    render_click(view, "auix_delete_child", %{
+      "id" => transaction.id,
+      "association" => "product_transactions"
+    })
+
+    assert Inventory.get_product_transaction(transaction.id)
+  end
+
   @spec create_new_product({Plug.Conn.t(), Phoenix.LiveViewTest.View.t()}) ::
           {Plug.Conn.t(), Phoenix.LiveViewTest.View.t()}
   defp create_new_product({conn, view}) do
