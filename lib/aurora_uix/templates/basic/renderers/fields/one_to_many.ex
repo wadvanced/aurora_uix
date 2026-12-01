@@ -180,13 +180,13 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
   @spec maybe_apply_where(map()) :: map()
   defp maybe_apply_where(
          %{
-           auix: %{association: %{query_opts: query_opts} = association, entity: entity} = auix,
+           auix: %{association: %{query_opts: query_opts} = association, entity: entity},
            field: field
          } = assigns
        ) do
     {custom_where, query_opts} = Keyword.pop(query_opts, :where)
 
-    case rows_where(entity, auix.primary_key, association.related_key, custom_where) do
+    case rows_where(entity, association.owner_key, association.related_key, custom_where) do
       [] ->
         assigns
 
