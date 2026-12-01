@@ -32,10 +32,10 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   import Aurora.Uix.Integration.Crud
   alias Aurora.Uix.Action
   alias Aurora.Uix.Field
-  alias Aurora.Uix.Helpers.Common, as: CommonHelper
   alias Aurora.Uix.Integration.Connector
   alias Aurora.Uix.Layout.Options, as: LayoutOptions
   alias Aurora.Uix.Stack
+  alias Plug.Conn.Query
 
   alias Phoenix.LiveView.Socket
 
@@ -208,7 +208,7 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
         default
       ) do
     related_key
-    |> CommonHelper.safe_existing_atom()
+    |> one_to_many_parent_key(socket.assigns[:auix])
     |> maybe_set_related_to_new_entity(socket, parent_id, default)
   end
 
@@ -356,10 +356,15 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec assign_auix_sections(Socket.t(), binary(), binary()) :: Socket.t()
   def assign_auix_sections(%{assigns: assigns} = socket, sections_id, tab_id) do
-    assigns.auix
-    |> Map.get(:_sections)
-    |> Map.put(sections_id, tab_id)
-    |> then(&assign_auix(socket, :_sections, &1))
+    # The ids come from the client: only a tab of the layout is stored.
+    if layout_tab?(assigns.auix[:layout_tree], sections_id, tab_id) do
+      assigns.auix
+      |> Map.get(:_sections)
+      |> Map.put(sections_id, tab_id)
+      |> then(&assign_auix(socket, :_sections, &1))
+    else
+      socket
+    end
   end
 
   @doc """
@@ -505,7 +510,10 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec local_path?(term()) :: boolean()
   def local_path?("//" <> _rest), do: false
-  def local_path?("/" <> _rest = path), do: not String.contains?(path, @unsafe_path_parts)
+
+  def local_path?("/" <> _rest = path),
+    do: not String.contains?(path, @unsafe_path_parts) and decodable?(path)
+
   def local_path?(_path), do: false
 
   @doc """
@@ -1448,14 +1456,16 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   def download_upload(%Socket{assigns: %{auix: auix}} = socket, field_str) do
     # The field name comes from the client: it is compared as text with the upload fields, so no
     # atom is built from it.
-    case auix |> upload_fields() |> Enum.find(&(to_string(&1.key) == field_str)) do
-      nil ->
-        socket
-
-      field ->
-        value = Map.get(auix[:entity] || %{}, field.key)
-        download_fn = get_in(field, [:data, :upload, :download])
-        do_download_upload(socket, download_fn, value, field.key)
+    # Only a field the layout renders, and whose `downloadable?` allows it, is served: the button
+    # is not the only way to send the event.
+    with %{} = field <- auix |> upload_fields() |> Enum.find(&(to_string(&1.key) == field_str)),
+         true <- layout_field?(auix[:layout_tree], to_string(field.key)),
+         true <- Map.get(auix[:upload_downloadable] || %{}, field.key) == true do
+      value = Map.get(auix[:entity] || %{}, field.key)
+      download_fn = get_in(field, [:data, :upload, :download])
+      do_download_upload(socket, download_fn, value, field.key)
+    else
+      _refused -> socket
     end
   end
 
@@ -1554,15 +1564,102 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
           struct
         ) :: Socket.t()
   defp maybe_set_related_to_new_entity(related_key, socket, parent_id, default)
-       when is_nil(related_key) or is_nil(parent_id),
+       when is_nil(related_key) or not is_binary(parent_id),
        do: assign_auix(socket, :entity, default)
 
+  # A new child takes the parent's key. A record read from the backend keeps its values: the key
+  # is only marked read-only when it already holds that parent.
   defp maybe_set_related_to_new_entity(related_key, socket, parent_id, default) do
-    default
-    |> struct(%{related_key => parent_id})
-    |> then(&assign_auix(socket, :entity, &1))
-    |> assign_auix(:one_to_many_related_key, related_key)
+    cond do
+      socket.assigns[:live_action] == :new or socket.assigns[:action] == :new ->
+        default
+        |> struct(%{related_key => parent_id})
+        |> then(&assign_auix(socket, :entity, &1))
+        |> assign_auix(:one_to_many_related_key, related_key)
+
+      to_string(Map.get(default, related_key)) == parent_id ->
+        socket
+        |> assign_auix(:entity, default)
+        |> assign_auix(:one_to_many_related_key, related_key)
+
+      true ->
+        assign_auix(socket, :entity, default)
+    end
   end
+
+  # `related_key` comes from the URL. It is accepted only as the key a one-to-many field of a
+  # resource keeps on this one: the key its new and edit links send.
+  @spec one_to_many_parent_key(term(), map() | nil) :: atom() | nil
+  defp one_to_many_parent_key(related_key, %{configurations: configurations, resource_name: name})
+       when is_binary(related_key) do
+    configurations
+    |> Map.values()
+    |> Enum.flat_map(
+      &(&1
+        |> Map.get(:resource_config, %{})
+        |> Map.get(:fields, %{})
+        |> Map.values())
+    )
+    |> Enum.find_value(fn
+      %{type: :one_to_many_association, data: %{resource: ^name, related_key: key}}
+      when is_atom(key) ->
+        if Atom.to_string(key) == related_key, do: key
+
+      _field ->
+        nil
+    end)
+  end
+
+  defp one_to_many_parent_key(_related_key, _auix), do: nil
+
+  # The field nodes a layout places, at any depth.
+  @spec layout_field_nodes(term()) :: list()
+  defp layout_field_nodes(%{tag: :field} = node), do: [node]
+
+  defp layout_field_nodes(%{inner_elements: inner_elements}) when is_list(inner_elements),
+    do: Enum.flat_map(inner_elements, &layout_field_nodes/1)
+
+  defp layout_field_nodes(nodes) when is_list(nodes),
+    do: Enum.flat_map(nodes, &layout_field_nodes/1)
+
+  defp layout_field_nodes(_node), do: []
+
+  # Whether a section of the layout is the tab `tab_id` of the sections container `sections_id`.
+  @spec layout_tab?(term(), term(), term()) :: boolean()
+  defp layout_tab?(%{config: config, inner_elements: inner_elements}, sections_id, tab_id) do
+    (Keyword.keyword?(config) and config[:sections_id] == sections_id and
+       config[:tab_id] == tab_id) or layout_tab?(inner_elements, sections_id, tab_id)
+  end
+
+  defp layout_tab?(%{inner_elements: inner_elements}, sections_id, tab_id),
+    do: layout_tab?(inner_elements, sections_id, tab_id)
+
+  defp layout_tab?(nodes, sections_id, tab_id) when is_list(nodes),
+    do: Enum.any?(nodes, &layout_tab?(&1, sections_id, tab_id))
+
+  defp layout_tab?(_node, _sections_id, _tab_id), do: false
+
+  @doc """
+  Lists the keys of the fields the form layout offers for editing: placed by the layout, and
+  neither read-only, disabled nor omitted.
+
+  ## Parameters
+  - `auix` (map()) - The form's `auix` assigns, with `layout_tree`, `configurations` and
+    `resource_name`.
+
+  ## Returns
+  `[binary()]` - The field keys, as text.
+  """
+  @spec editable_field_keys(map()) :: [binary()]
+  def editable_field_keys(%{layout_tree: layout_tree} = auix) when is_map(layout_tree) do
+    for %{name: key} = node <- layout_field_nodes(layout_tree),
+        is_atom(key),
+        field = get_field(node, auix.configurations, auix.resource_name),
+        field.readonly != true and field.disabled != true and field.omitted != true,
+        do: Atom.to_string(key)
+  end
+
+  def editable_field_keys(_auix), do: []
 
   # Adds a path to the forward navigation stack and updates last route path in assigns
   @spec add_forward_path(Socket.t(), binary(), keyword()) ::
@@ -1667,9 +1764,13 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     with {:ok, compressed} <- decode64(obfuscated),
          {:ok, json} <- inflate(compressed),
          {:ok, %{"values" => values}} when is_list(values) <- Jason.decode(json) do
-      values
-      |> Enum.map(&%{path: &1["path"], type: stack_type(&1["type"])})
-      |> Enum.reject(&(&1.type == nil or not local_path?(&1.path)))
+      # Entries come from the client: anything but an object with a text path and type is dropped.
+      for %{"path" => path, "type" => type} <- values,
+          is_binary(path) and is_binary(type),
+          route = %{path: path, type: stack_type(type)},
+          route.type != nil and local_path?(path) do
+        route
+      end
       |> Stack.new()
     else
       _malformed -> Stack.new([])
@@ -1680,6 +1781,20 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   # a crafted value cannot expand without limit, and any malformed value yields an empty stack rather
   # than raising.
   @max_decoded_bytes 64 * 1024
+
+  # LiveView decodes the path and the query of a route it follows, and raises on an escape that is
+  # malformed or not UTF-8, such as `?x=%FF`.
+  @spec decodable?(binary()) :: boolean()
+  defp decodable?(path) do
+    %URI{path: route_path, query: query} = URI.parse(path)
+    _params = if query, do: Query.decode(query), else: %{}
+
+    (route_path || "")
+    |> URI.decode()
+    |> String.valid?()
+  rescue
+    _malformed in [ArgumentError, Plug.Conn.InvalidQueryError, URI.Error] -> false
+  end
 
   @spec decode64(binary()) :: {:ok, binary()} | :error
   defp decode64(encoded) when is_binary(encoded), do: Base.decode64(encoded)

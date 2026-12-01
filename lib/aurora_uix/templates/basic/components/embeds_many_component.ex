@@ -292,8 +292,9 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   def handle_event(
         "remove-entry",
         %{"entry_index" => entry_index},
-        %{assigns: %{auix: auix, field: field}} = socket
-      ) do
+        %{assigns: %{auix: %{form: %{}} = auix, field: field}} = socket
+      )
+      when is_integer(entry_index) do
     changes =
       auix.form
       |> get_entries(field.key)
@@ -312,6 +313,10 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
      |> assign_new_embeds_many_form()
      |> put_flash(:info, dt("Entry removed successfully"))}
   end
+
+  # An index that is not a number, an entry removed outside a form, or an event the component
+  # does not handle comes from a client that is not this page: it changes nothing.
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   ## PRIVATE
 

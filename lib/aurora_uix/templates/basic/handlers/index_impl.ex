@@ -649,12 +649,16 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         socket
       ) do
     with int_new_page when is_integer(int_new_page) <- BasicHelpers.page_number(new_page),
-         {int_index, ""} <- index |> to_string() |> Integer.parse() do
+         int_index when is_integer(int_index) <- entry_index(index) do
       read_indexed_entry(socket, int_new_page, int_index)
     else
       _invalid -> {:noreply, socket}
     end
   end
+
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @doc """
   Handles info messages for the LiveView. Re-reads the current page after a save notification, an
@@ -1012,14 +1016,15 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp react_to_open_entity(socket, _event), do: socket
 
   @spec react_to_change(Socket.t(), atom(), Event.action(), term()) :: Socket.t()
+  # The record is read again within the index's `where`: an update that moves it out closes the view.
   defp react_to_change(%{assigns: %{auix: auix}} = socket, :show, :updated, entity_id) do
     get_opts =
       socket
       |> backend_socket_opts(auix.get_function)
       |> Keyword.put(:preload, auix.preload)
 
-    case apply_get_function(auix.get_function, entity_id, get_opts) do
-      nil -> socket
+    case get_reachable(socket, entity_id, get_opts) do
+      nil -> assign_record_entity(nil, socket, %{})
       entity -> assign_auix(socket, :entity, entity)
     end
   end
@@ -1101,15 +1106,31 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     |> assign_auix(:entity, nil)
   end
 
-  # This one will be triggered if the items_per_page is changed.
-  # That is a typical case when the elements are rendered in a small device, and fallback to infinity scroll.
-  defp paginate(%{assigns: %{live_action: :index}} = socket, _page, items_per_page) do
+  # Any other `items_per_page` switches to infinite scroll, as a small screen does. The size comes
+  # from the layout's `infinite_scroll_items_load`, never from the client's value.
+  defp paginate(%{assigns: %{live_action: :index, auix: auix}} = socket, _page, _items_per_page) do
     socket
     |> assign_auix(:initial_page, 1)
-    |> assign_auix(:per_page, items_per_page)
+    |> assign_auix(:per_page, auix.layout_options.infinite_scroll_items_load)
     |> put_in([Access.key!(:assigns), :auix, :layout_options, :pagination_disabled?], true)
     |> load_items()
   end
+
+  # Only the index lists; a pagination event on a record route changes nothing.
+  defp paginate(socket, _page, _items_per_page), do: socket
+
+  # The position of a record-navigator entry, sent by the client as a number or its text.
+  @spec entry_index(term()) :: integer() | nil
+  defp entry_index(index) when is_integer(index), do: index
+
+  defp entry_index(index) when is_binary(index) do
+    case Integer.parse(index) do
+      {int_index, ""} -> int_index
+      _invalid -> nil
+    end
+  end
+
+  defp entry_index(_index), do: nil
 
   @spec load_page(Socket.t(), integer()) :: Socket.t()
   defp load_page(%{assigns: %{auix: %{pagination: %{page: same_page}}}} = socket, same_page) do
@@ -1541,6 +1562,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
     with %{} = field <- filterable_field(auix, filter_key),
          %Filter{} = filter <- Map.get(filters, filter_key),
+         true <- filter_text?(attrs[:from]) and filter_text?(attrs[:to]),
          {:ok, attrs} <- filter_attrs(field, attrs) do
       put_filters(socket, Map.put(filters, filter_key, Filter.change(filter, attrs)))
     else
@@ -1583,6 +1605,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   defp filter_attrs(_field, %{condition: _condition}), do: :error
   defp filter_attrs(_field, attrs), do: {:ok, attrs}
+
+  # Text the database can store: valid UTF-8 without NUL. Other values are checked by `filter_attrs`.
+  @spec filter_text?(term()) :: boolean()
+  defp filter_text?(text) when is_binary(text),
+    do: String.valid?(text) and not String.contains?(text, <<0>>)
+
+  defp filter_text?(_value), do: true
 
   @spec get_selected_filters(list()) :: list()
   defp get_selected_filters(filters) do

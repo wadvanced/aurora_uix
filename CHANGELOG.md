@@ -6,8 +6,9 @@
 
 Upgrading from 0.1.7 needs no code changes, unless a link opens a record that an index's `where`
 leaves out, a custom action sends the delete event of a default action the layout removed, your own
-controls send filter events for a field the index does not offer as a filter, or the application
-uses a dependency the package no longer brings.
+controls send filter events for a field the index does not offer as a filter, a form submits a
+field its layout does not offer for editing, or the application uses a dependency the package no
+longer brings.
 
 ### Security
 
@@ -36,15 +37,32 @@ below; 0.1.8 and 0.2.1 each fix all of them.
   `where` in its options.
 - **Unbounded routing-stack decompression**: the routing-stack query parameter was decompressed
   without a limit; it is bounded at 64 KiB, and a malformed value yields an empty stack.
+- **A record outside a `where` saved through the URL**: `related_key` and `parent_id` in the URL of
+  an edit, show or show-edit route replaced any field of the record read, its primary key included,
+  so saving the form updated another record. They apply only to a new record, and only as the key
+  a one-to-many field of another resource keeps on it; a record that was read keeps its values.
+- **Fields the form does not offer saved**: a save wrote every key the client sent, including
+  fields the form layout leaves out or marks read-only, disabled or omitted, and the stored value
+  of an upload field. A save keeps only the fields the form offers for editing, plus the form's
+  own keys that start with `_`; an upload field's value comes only from its `consume`, and a new
+  child's one-to-many parent key comes from the server.
+- **Withheld files downloaded**: the download event served the file of any upload field of the open
+  record, even when `downloadable?` hid its button or no layout placed the field. It serves only a
+  field the layout renders and `downloadable?` allows.
 
 ### Fixed
 
-- **Malformed client input**: a malformed or out-of-range page number, filter value, section tab,
-  upload or download field, toggle-all field, record-navigator entry or route path is ignored
-  instead of stopping the LiveView, and a routing stack keeps only local paths. A patch to a path
-  another view serves, or no route serves, navigates instead. A value that does not fit its column,
-  from a filter or a configured `where`, matches no record and logs a warning that names the value
-  and its field. Toggle-all lists candidates only for a many-to-many or multiple select of the form.
+- **Malformed client input**: a malformed or out-of-range page number, page size, filter value,
+  section tab, upload or download field, upload reference, toggle-all field, record-navigator entry,
+  record id, routing-stack entry or route path is ignored instead of stopping the LiveView, and a
+  routing stack keeps only local paths that LiveView can decode. A patch to a path another view
+  serves, or no route serves, navigates instead. An event a view or component does not handle, or
+  one whose parameters do not match, changes nothing; before, the form and the show view raised. A
+  value that does not fit its column, from a filter or a configured `where`, matches no record and
+  logs a warning that names the value and its field; filter text with a NUL or invalid UTF-8 is
+  ignored. The infinite-scroll page size comes from the layout, never from the client. An open
+  show whose record an update moves out of the `where`, or deletes, closes with "Item not found".
+  Toggle-all lists candidates only for a many-to-many or multiple select of the form.
 - **Clear filters**: a text column returns to its default `contains` condition instead of `equals`.
 - **Refused row delete**: a row delete the backend refuses, such as one an Ash policy forbids, keeps
   the row and shows "Item could not be deleted" instead of stopping the LiveView.

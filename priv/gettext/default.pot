@@ -135,6 +135,9 @@ msgstr ""
 msgid "Item could not be deleted"
 msgstr ""
 
+msgid "Wait for the upload to finish"
+msgstr ""
+
 msgid "Clear Filters"
 msgstr ""
 

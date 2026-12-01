@@ -134,7 +134,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
   @spec auix_handle_event(binary(), map(), Socket.t()) ::
           {:noreply, Socket.t()}
 
-  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket) do
+  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket)
+      when is_binary(sections_tab_id) do
     case Jason.decode(sections_tab_id) do
       {:ok, %{"sections_id" => sections_id, "tab_id" => tab_id}} ->
         socket = Phoenix.LiveView.clear_flash(socket)
@@ -149,9 +150,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
     {:noreply, BasicHelpers.download_upload(socket, field)}
   end
 
-  def auix_handle_event(event, params, _socket) do
-    raise "Event not handled. event: #{inspect(event)}. params: #{inspect(params)}"
-  end
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @spec assign_layout_options(Socket.t()) :: Socket.t()
   defp assign_layout_options(socket) do

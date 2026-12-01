@@ -156,4 +156,40 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
            |> LazyHTML.query("#auix-table-pages-bar-products-index tr")
            |> Enum.count() == 40
   end
+
+  test "an event the index does not expect, or a malformed one, leaves the view alive",
+       %{conn: conn} do
+    delete_all_inventory_data()
+    products = create_sample_products(5, :test)
+    {:ok, view, _html} = live(conn, "/pages-bar-products")
+
+    for {event, params} <- [
+          {"no_such_event", %{}},
+          {"delete", %{}},
+          {"delete", %{"id" => "abc"}},
+          {"delete", %{"id" => %{"a" => "1"}}},
+          {"delete", %{"id" => ["x"]}},
+          {"auix_route_forward", %{}},
+          {"auix_route_forward", %{"route_type" => "replace", "route_path" => "/x"}},
+          {"auix_route_forward",
+           %{"route_type" => "patch", "route_path" => "/pages-bar-products?x=%FF"}},
+          {"index-sort", %{}},
+          {"read_indexed_entry", %{"page" => "1", "index" => %{}}},
+          {"read_indexed_entry", %{"page" => "1"}},
+          {"pagination_next", %{"pagination_disabled?" => true, "items_per_page" => "abc"}},
+          {"pagination_previous", %{"pagination_disabled?" => true, "items_per_page" => 0}},
+          {"selected-toggle_all", %{"state" => %{}}}
+        ] do
+      assert is_binary(render_click(view, event, params)), "#{event} #{inspect(params)}"
+    end
+
+    # A record route takes no pagination event.
+    product_id = get_in(products, ["id_test-1", Access.key!(:id)])
+    {:ok, show, _html} = live(conn, "/pages-bar-products/#{product_id}/show")
+    assert is_binary(render_click(show, "pagination_next", %{"pagination_disabled?" => true}))
+
+    # An id that does not cast to the key names no record.
+    assert {:error, {:live_redirect, %{flash: %{"error" => "Item not found"}}}} =
+             live(conn, "/pages-bar-products/abc/show")
+  end
 end

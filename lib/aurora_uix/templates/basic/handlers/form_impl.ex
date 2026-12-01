@@ -19,6 +19,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     - Assumes certain structure in the `auix` assign (e.g., `modules.context`, `source_key`, etc.).
 
   """
+  use Aurora.Uix.GettextResolver
+
   import Aurora.Uix.Integration.Crud
   import Aurora.Uix.Templates.Basic.Helpers
   import Phoenix.Component, only: [assign: 3]
@@ -100,9 +102,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
             params,
             %{assigns: %{action: action, auix: auix}} = socket
           ) do
-        entity_params = Map.get(params, auix.module)
+        entity_params = FormImpl.form_params(socket, Map.get(params, auix.module))
 
-        with {:ok, consumed_params} <- FormImpl.auix_consume_uploads(socket, entity_params),
+        with %{} <- entity_params,
+             {:ok, consumed_params} <- FormImpl.auix_consume_uploads(socket, entity_params),
              {:ok, entity} <- save_entity(socket, consumed_params) do
           FormImpl.notify_parent({:saved, entity})
           FormImpl.publish_saved(action, entity)
@@ -143,6 +146,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
              socket
              |> clear_flash()
              |> put_flash(:error, reason)}
+
+          nil ->
+            {:noreply, socket}
         end
       end
 
@@ -234,6 +240,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   #
   # The leading blank reproduces the renderer's hidden sentinel, so the host's blank-rejection path
   # runs exactly as it does for a browser submit.
+  # Form values that are not a map do not come from this form.
+  def auix_handle_event("validate", params, %{assigns: %{auix: auix}} = socket)
+      when is_map_key(params, auix.module) and not is_map(:erlang.map_get(auix.module, params)),
+      do: {:noreply, socket}
+
   def auix_handle_event(
         "validate",
         %{"_target" => ["auix_toggle_all__" <> field_key]} = params,
@@ -279,7 +290,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
      |> assign_auix(:_form_dirty?, true)}
   end
 
-  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket) do
+  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket)
+      when is_binary(sections_tab_id) do
     case Jason.decode(sections_tab_id) do
       {:ok, %{"sections_id" => sections_id, "tab_id" => tab_id}} ->
         socket = Phoenix.LiveView.clear_flash(socket)
@@ -297,16 +309,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   # Only an upload the form allowed is cancelled; the field name is compared as text, so no atom
   # is built from it.
   def auix_handle_event("auix_cancel_upload", %{"field" => field, "ref" => ref}, socket) do
-    allowed =
-      socket.assigns
-      |> Map.get(:uploads, %{})
-      |> Map.keys()
-      |> Enum.find(&(is_atom(&1) and to_string(&1) == field))
+    uploads = Map.get(socket.assigns, :uploads, %{})
+    allowed = uploads |> Map.keys() |> Enum.find(&(is_atom(&1) and to_string(&1) == field))
 
-    case allowed do
-      nil -> {:noreply, socket}
-      key -> {:noreply, Phoenix.LiveView.cancel_upload(socket, key, ref)}
-    end
+    # LiveView raises for a ref it does not hold, such as one already cancelled.
+    if allowed != nil and Enum.any?(uploads[allowed].entries, &(&1.ref == ref)),
+      do: {:noreply, Phoenix.LiveView.cancel_upload(socket, allowed, ref)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event("auix_download_upload", %{"field" => field}, socket) do
@@ -329,9 +338,38 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
      |> route_back_from_close()}
   end
 
-  def auix_handle_event(event, params, _socket) do
-    raise "Event not handled. event: #{inspect(event)}. params: #{inspect(params)}"
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  @doc """
+  Keeps the submitted values the form offers for editing, before they are saved.
+
+  The params come from the client, so only the keys of the fields the form layout places, and that
+  are neither read-only, disabled nor omitted, are kept, plus the form's own keys that start with
+  `_`. Upload fields are left out: their value comes only from the upload's `consume`. The key that
+  ties a new child to its one-to-many parent is taken from the record, not from the params.
+
+  ## Parameters
+  - `socket` (Socket.t()) - The form socket.
+  - `entity_params` (term()) - The params submitted under the form's name.
+
+  ## Returns
+  `map() | nil` - The params to save, or `nil` when the submitted value is not a map.
+  """
+  @spec form_params(Socket.t(), term()) :: map() | nil
+  def form_params(%{assigns: %{auix: auix}}, entity_params) when is_map(entity_params) do
+    editable = BasicHelpers.editable_field_keys(auix)
+    uploads = auix |> BasicHelpers.upload_fields() |> Enum.map(&to_string(&1.key))
+
+    entity_params
+    |> Map.filter(fn {key, _value} ->
+      String.starts_with?(key, "_") or (key in editable and key not in uploads)
+    end)
+    |> put_parent_key(auix)
   end
+
+  def form_params(_socket, _entity_params), do: nil
 
   @doc """
   Saves or updates the entity using the given params.
@@ -470,6 +508,33 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   def auix_consume_uploads(%{assigns: %{auix: auix}} = socket, entity_params) do
     fields = BasicHelpers.upload_fields(auix)
 
+    if Enum.any?(fields, &upload_in_progress?(socket, &1.key)),
+      do: {:error, dt("Wait for the upload to finish")},
+      else: consume_uploads(socket, fields, entity_params)
+  end
+
+  ## PRIVATE
+
+  @spec put_parent_key(map(), map()) :: map()
+  defp put_parent_key(params, %{one_to_many_related_key: nil}), do: params
+
+  defp put_parent_key(params, %{one_to_many_related_key: key, entity: %{} = entity})
+       when is_atom(key),
+       do: Map.put(params, Atom.to_string(key), Map.get(entity, key))
+
+  defp put_parent_key(params, _auix), do: params
+
+  # LiveView cannot consume an upload that is still transferring, and a save can arrive first.
+  @spec upload_in_progress?(Socket.t(), atom()) :: boolean()
+  defp upload_in_progress?(socket, key) do
+    case socket.assigns |> Map.get(:uploads, %{}) |> Map.get(key) do
+      %{entries: entries} -> Enum.any?(entries, &(not &1.done?))
+      nil -> false
+    end
+  end
+
+  @spec consume_uploads(Socket.t(), list(), map() | nil) :: {:ok, map()} | {:error, term()}
+  defp consume_uploads(socket, fields, entity_params) do
     Enum.reduce_while(fields, {:ok, entity_params || %{}}, fn field, {:ok, params} ->
       binaries =
         Phoenix.LiveView.consume_uploaded_entries(socket, field.key, fn %{path: path}, _entry ->
@@ -484,7 +549,6 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     end)
   end
 
-  ## PRIVATE
   @spec do_consume_uploads(Phoenix.LiveView.Socket.t(), map(), list()) ::
           :no_change | {:ok, term()} | {:error, term()}
   defp do_consume_uploads(_socket, _field, []), do: :no_change

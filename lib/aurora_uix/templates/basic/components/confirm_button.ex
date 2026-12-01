@@ -153,4 +153,6 @@ defmodule Aurora.Uix.Templates.Basic.ConfirmButton do
   def handle_event("hide-modal", _params, socket) do
     {:noreply, assign(socket, :show_modal, false)}
   end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 end

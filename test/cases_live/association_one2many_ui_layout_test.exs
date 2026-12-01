@@ -297,4 +297,47 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
     |> Map.get(:product_transactions)
     |> List.first()
   end
+
+  test "a parent key in the URL applies only to a new child of that parent", %{conn: conn} do
+    delete_all_inventory_data()
+
+    [{_mine_key, mine}] = create_sample_products_with_transactions(1, 1, :mine)
+    [{_victim_key, victim}] = create_sample_products_with_transactions(1, 1, :victim)
+
+    # A key that is no one-to-many parent key, such as the primary key, is ignored: the edit
+    # saves the record it opened.
+    {:ok, view, _html} =
+      live(
+        conn,
+        "/association/one_to_many/layout/products/#{mine.id}/edit?related_key=id&parent_id=#{victim.id}"
+      )
+
+    view
+    |> element("#auix-product-form")
+    |> render_submit(%{"product" => %{"name" => "Saved mine", "quantity_initial" => "1"}})
+
+    assert Inventory.get_product(mine.id).name == "Saved mine"
+    assert Inventory.get_product(victim.id).name == victim.name
+
+    # A new child takes its parent from the URL, whatever key the client submits.
+    {:ok, new_view, _html} =
+      live(
+        conn,
+        "/association/one_to_many/layout/product_transactions/new?related_key=product_id&parent_id=#{mine.id}"
+      )
+
+    new_view
+    |> element("#auix-product_transaction-form")
+    |> render_submit(%{
+      "product_transaction" => %{
+        "product_id" => victim.id,
+        "type" => "test-type-parent",
+        "quantity" => "4",
+        "cost" => "1"
+      }
+    })
+
+    [created] = Inventory.list_product_transactions(where: [type: "test-type-parent"])
+    assert created.product_id == mine.id
+  end
 end

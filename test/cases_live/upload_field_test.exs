@@ -15,7 +15,7 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest.Downloader do
 
   @doc false
   @spec can_download?(binary()) :: boolean()
-  def can_download?(value), do: not is_nil(value)
+  def can_download?(value), do: value not in [nil, "locked-bytes"]
 end
 
 defmodule Aurora.UixWeb.Test.UploadFieldTest.SocketAwareConsumer do
@@ -260,6 +260,67 @@ defmodule Aurora.UixWeb.Test.UploadFieldTest do
     end
   end
 
+  describe "what the client sends" do
+    test "a save writes only the fields the form offers, and no upload value", %{conn: conn} do
+      delete_all_inventory_data()
+
+      product =
+        Repo.insert!(%Product{
+          reference: "offered-#{System.unique_integer([:positive])}",
+          name: "Offered",
+          quantity_initial: 0,
+          cost: Decimal.new("5"),
+          image: "stored-bytes"
+        })
+
+      {:ok, view, _html} = live(conn, "/upload-field-products/#{product.id}/edit")
+
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{
+        "product" => %{"name" => "Saved name", "cost" => "999", "image" => "forged-bytes"}
+      })
+
+      saved = Repo.get!(Product, product.id)
+      assert saved.name == "Saved name"
+      assert Decimal.equal?(saved.cost, Decimal.new("5"))
+      assert saved.image == "stored-bytes"
+    end
+
+    test "an event the form or the show view does not expect leaves the view alive",
+         %{conn: conn} do
+      delete_all_inventory_data()
+
+      product =
+        Repo.insert!(%Product{reference: "events-alive", name: "Events", quantity_initial: 0})
+
+      {:ok, view, _html} = live(conn, "/upload-field-products/#{product.id}/edit")
+      form = with_target(view, "#auix-product-edit-modal [data-phx-component]")
+
+      for {event, params} <- [
+            {"no_such_event", %{}},
+            {"save", %{"product" => "x"}},
+            {"validate", %{"product" => "x"}},
+            {"switch_section", %{"tab-id" => 1}},
+            {"auix_cancel_upload", %{"field" => "image", "ref" => "no-such-ref"}},
+            {"auix_download_upload", %{}}
+          ] do
+        assert is_binary(render_click(form, event, params)), "#{event} #{inspect(params)}"
+      end
+
+      {:ok, show_view, _html} = live(conn, "/upload-field-products/#{product.id}/show")
+      show = with_target(show_view, "#auix-product-show-modal [data-phx-component]")
+
+      for {event, params} <- [
+            {"no_such_event", %{}},
+            {"switch_section", %{"tab-id" => 1}},
+            {"auix_download_upload", %{}}
+          ] do
+        assert is_binary(render_click(show, event, params)), "#{event} #{inspect(params)}"
+      end
+    end
+  end
+
   describe "upload_fields/1" do
     test "returns only fields that have a data.upload config" do
       field_with_upload = %Field{key: :image, data: %{upload: %{allow: [], consume: & &1}}}
@@ -379,6 +440,18 @@ defmodule Aurora.UixWeb.Test.DownloadUploadFieldTest do
         }
       }
     )
+
+    # In no layout: its file is never served.
+    field(:thumbnail,
+      data: %{
+        upload: %{
+          allow: [accept: ~w(.png .jpg), max_entries: 1],
+          consume: &Consumer.consume_image/1,
+          downloadable?: true,
+          download: &Downloader.fetch/1
+        }
+      }
+    )
   end
 
   # Route registered as "download-upload-field-products" in test/support/app_web/routes.ex
@@ -389,6 +462,30 @@ defmodule Aurora.UixWeb.Test.DownloadUploadFieldTest do
 
     edit_layout :product, [] do
       stacked([:reference, :name, :quantity_initial, :image])
+    end
+  end
+
+  describe "download authorization" do
+    test "serves only a field the layout renders and downloadable? allows", %{conn: conn} do
+      delete_all_inventory_data()
+
+      product =
+        Repo.insert!(%Product{
+          reference: "dl-locked-#{System.unique_integer([:positive])}",
+          name: "DL Locked",
+          quantity_initial: 0,
+          image: "locked-bytes",
+          thumbnail: "hidden-bytes"
+        })
+
+      {:ok, view, _html} = live(conn, "/download-upload-field-products/#{product.id}/show")
+      refute has_element?(view, "button[phx-click='auix_download_upload']")
+      show = with_target(view, "#auix-product-show-modal [data-phx-component]")
+
+      for field <- ["image", "thumbnail"] do
+        render_click(show, "auix_download_upload", %{"field" => field})
+        refute_push_event(view, "auix_download", _)
+      end
     end
   end
 

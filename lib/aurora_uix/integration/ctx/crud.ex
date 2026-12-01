@@ -103,7 +103,8 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
 
   ## Returns
 
-  struct() | nil - The retrieved resource or `nil` if not found.
+  struct() | nil - The retrieved resource, or `nil` when it is not found or the id does not cast to
+  the key.
 
   ## Examples
 
@@ -113,8 +114,13 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   """
   @impl true
   @spec get(CrudSpec.t(), term(), keyword()) :: struct() | nil
-  def get(%CrudSpec{function_spec: function_spec}, id, opts),
-    do: function_spec.(id, opts)
+  def get(%CrudSpec{function_spec: function_spec}, id, opts) do
+    function_spec.(id, opts)
+  rescue
+    # An id from the URL or an event that does not cast to the key, such as "abc" for an integer
+    # key, names no record.
+    Ecto.Query.CastError -> nil
+  end
 
   @doc """
   Creates a changeset for updating a resource.

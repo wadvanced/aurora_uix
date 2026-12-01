@@ -216,6 +216,22 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
     render_click(forwarded, "auix_route_back", %{})
     assert {"/record-navigation-products" <> _, _flash} = assert_redirect(forwarded)
 
+    # Entries that are not objects with a text path and type are dropped, at mount.
+    for values <- [[1], ["x"], [[1]]] do
+      odd_stack =
+        %{values: values}
+        |> Jason.encode!()
+        |> :zlib.compress()
+        |> Base.encode64()
+        |> URI.encode_www_form()
+
+      assert {:ok, _view, _html} =
+               live(
+                 conn,
+                 "/record-navigation-products/#{product_4_id}/show?routing_stack=" <> odd_stack
+               )
+    end
+
     # A patch entry to a path no route of this view serves navigates back instead.
     patch_stack =
       %{values: [%{type: "patch", path: "/no/such/route"}]}

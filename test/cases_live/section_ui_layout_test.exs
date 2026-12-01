@@ -51,6 +51,27 @@ defmodule Aurora.UixWeb.Test.SectionUILayoutTest do
     assert_section_button_is_active(view, "quantities", :tab_index_1)
     refute_section_button_is_active(view, "sale_prices", :tab_index_2)
 
+    # Nor does a tab the layout does not have: the container keeps its active tab.
+    tab_classes = fn view ->
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query(".auix-sections-tab-container button")
+      |> Enum.map(&{LazyHTML.attribute(&1, "phx-value-tab-id"), LazyHTML.attribute(&1, "class")})
+    end
+
+    before = tab_classes.(view)
+    [{[tab_id_json], _class} | _tabs] = before
+    %{"sections_id" => sections_id} = Jason.decode!(tab_id_json)
+
+    view
+    |> with_target("#auix-product-new-modal [data-phx-component]")
+    |> render_click("switch_section", %{
+      "tab-id" => Jason.encode!(%{sections_id: sections_id, tab_id: "no-such-tab"})
+    })
+
+    assert tab_classes.(view) == before
+
     click_section_button(view, "sale_prices", :tab_index_2)
 
     assert_section_button_is_active(view, "quantities", :tab_index_1)

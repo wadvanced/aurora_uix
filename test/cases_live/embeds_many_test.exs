@@ -55,6 +55,17 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
 
     {:ok, view, _html} = live(conn, "/embeds-many-users/#{user.id}/show")
 
+    # The show view has no entries to remove, and an index that is not a number removes none.
+    embeds = with_target(view, ".auix-embeds-many-container")
+
+    for {event, params} <- [
+          {"remove-entry", %{"entry_index" => 0}},
+          {"remove-entry", %{"entry_index" => "0"}},
+          {"no_such_event", %{}}
+        ] do
+      assert is_binary(render_click(embeds, event, params)), "#{event} #{inspect(params)}"
+    end
+
     view
     |> Kernel.tap(
       &assert(has_element?(&1, "div.auix-show-container a[name='auix-edit-user'] button"))
