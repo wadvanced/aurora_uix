@@ -2089,7 +2089,12 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     segments =
       for segment <- String.split(route_path || "", "/"), segment != "", do: URI.decode(segment)
 
-    case Phoenix.Router.route_info(router, "GET", segments, host(socket)) do
+    case Phoenix.Router.route_info(
+           router,
+           "GET",
+           strip_script_name(socket, segments),
+           host(socket)
+         ) do
       %{phoenix_live_view: {^view, _action, _opts, live_session}} ->
         same_live_session?(socket, live_session)
 
@@ -2099,6 +2104,21 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   defp patchable?(_socket, _path), do: false
+
+  # An endpoint served under a URL path prefix (`url: [path: "/app"]`) shows that prefix in the
+  # path the view sees, while the router matches without it: LiveView strips it the same way.
+  @spec strip_script_name(Socket.t(), [binary()]) :: [binary()]
+  defp strip_script_name(%Socket{endpoint: endpoint}, segments)
+       when is_atom(endpoint) and not is_nil(endpoint) do
+    script_name = endpoint.script_name()
+
+    case Enum.split(segments, length(script_name)) do
+      {^script_name, rest} -> rest
+      _no_prefix -> segments
+    end
+  end
+
+  defp strip_script_name(_socket, segments), do: segments
 
   @spec host(Socket.t()) :: binary() | nil
   defp host(%Socket{host_uri: %URI{host: host}}), do: host

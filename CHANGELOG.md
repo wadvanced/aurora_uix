@@ -103,8 +103,7 @@ below; 0.1.8 and 0.2.1 each fix all of them.
   covers a number beyond the column's range and text with a NUL byte or a character the database's encoding lacks, and a `nil` or unfit id
   reads as no record. Filter text with a NUL or invalid UTF-8 is ignored. The infinite-scroll page
   size comes from the layout, never from the client, and a toggle-all is not started again while
-  one runs. An open show whose record an update moves out of the `where`, or deletes, closes with
-  "Item not found". Toggle-all lists candidates only for a many-to-many or multiple select of the
+  one runs. An open show whose record an update moves out of the `where` closes with "Item not found", and one whose record is deleted closes with "Item deleted successfully". Toggle-all lists candidates only for a many-to-many or multiple select of the
   form. A form that submits nothing under its own name saves with empty params. An embed submitted
   with no value is left as it is, an `embeds_one` or one-to-one form validated without its primary
   key takes it from the record, as a save does, and one that offers nothing for editing writes
