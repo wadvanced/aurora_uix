@@ -4,28 +4,12 @@
 
 **Maintenance release**
 
-Upgrading from 0.1.7 needs no code changes, unless a link opens a record that an index's `where`
-leaves out, a custom action sends the delete event of a default action the layout removed, your own
-controls send filter events for a field the index does not offer as a filter, a form submits a
-field its layout does not offer for editing, a select, a many-to-many or a one-to-many list must show records the
-`where` of their own resource leaves out, a custom input writes an association the form layout
-does not place, a stored `:color` value is not a colour, a test reads the flash of a nested
-validation error, code reads `uri_path` while a form opened at `/new` is shown, a link passes
-`related_key` and `parent_id` to a route
-whose views module does not register the parent resource, a custom action sends the old
-one-to-many child `"delete"` event, a selector or a test of your own names the remove button of an
-`embeds_many` entry by `auix-remove-button-<index>`, a `renderer:` the layouts share writes the form inputs of an
-association, an embed or a list, or the application uses a dependency the package no longer
-brings.
-
-**Check the controls of your own under a form's name before upgrading.** A save drops every
-submitted key that is not a field the form layout offers for editing. A control of your own named
-under the form, such as a second submit button `name="announcement[send_now]"`, an extra hidden
-input, a confirmation checkbox or the inputs a custom renderer adds, no longer reaches
-`save_entity/2` or your changeset: the record saves without it and the page shows no error. The
-save logs a warning that names the keys it drops at the top level of the form. Name the control with a leading `_`
-(`announcement[_send_now]`) and read that key; see "A save writes only what the form offers" in
-What's New in 0.1.8.
+Upgrading from 0.1.7 needs no code changes unless one of the changes below affects your project: the
+[What's New](guides/whats_new/0.1.8.md) guide lists them. **Check the controls of your own under a
+form's name first**: a save drops every submitted key that is not a field the form layout offers for
+editing, so a second submit button `name="announcement[send_now]"`, a hidden input or the inputs a custom
+renderer adds no longer reach `save_entity/2`. The page shows no error and the save logs a warning that
+names the keys; name the control with a leading `_` (`announcement[_send_now]`) to keep it.
 
 ### Security
 
@@ -33,137 +17,44 @@ Advisory [GHSA-527q-522x-79x4](https://github.com/wadvanced/aurora_uix/security/
 Every release from 0.1.0 through 0.1.7, and 0.2.0, with their release candidates, has every flaw
 below; 0.1.8 and 0.2.1 each fix all of them.
 
-- **Code evaluated from the client**: the Index LiveView (and, in 0.1.0, the Show LiveView) passed the
-  `get_function` and `delete_function` strings of a one-to-many child `"delete"` event to
-  `Code.eval_string/1`, so any client could run code on the server. The child delete resolves its
-  context and CRUD functions from the server's configuration, and deletes a child only when the
-  list shows it: the form layout holds the list, the child belongs to the parent being edited, and
-  it matches the list's `where`. The library evaluates nothing from the client.
-- **Hidden fields read through the index filter**: the filter applied any field and any operator
-  the client sent, including `ilike` with its own pattern, so a user could read fields the index
-  does not show. The filter applies only the index's `filterable?` fields and the conditions each
-  one lists; anything else the client sends is ignored.
-- **Removed delete actions still deleted**: removing `:default_row_delete` or
-  `:default_selected_delete_all` from an index, or `:default_row_delete` from a one-to-many field,
-  only hid the button, and a client could still send the event. The event is refused.
-- **Records outside a `where` opened and deleted by id**: a record that the `where` of a resource
-  or an `index_columns` layout leaves out opened by URL and deleted from its row or through the
-  selection. Show, edit and show-edit return to the index with "Item not found", as for any id the
-  get function does not return, and the delete does nothing. The record is read by the get function
-  with the `where` added, so a list function or action that filters more does not stop it from
-  opening. A custom `get_function` receives the `where` in its options. An open edit form closes
-  when an update moves its record out.
-- **Records outside a `where` listed as options**: the options of a many-to-one select, the
-  candidates of a many-to-many and the rows of a one-to-many list were read without the `where` of
-  the related resource, so a form showed the label and id of records that resource's own views
-  refuse to open. They are read with that `where` added to the field's own `query_opts`. A select
-  or a many-to-many still lists the records the field already holds, so a form keeps the value it
-  opened with. The `where` bounds what is listed, not what is saved: refusing a submitted id stays
-  with the host's changeset or action.
-- **Unbounded routing-stack decompression**: the routing-stack query parameter was decompressed
-  without a limit; it is bounded at 64 KiB, and a malformed value yields an empty stack.
-- **A record outside a `where` saved through the URL**: `related_key` and `parent_id` in the URL of
-  an edit, show or show-edit route replaced any field of the record read, its primary key included,
-  so saving the form updated another record. They apply only to a new record, only as the key a
-  one-to-many field of another resource keeps on it, and only for a parent the parent resource
-  returns within its `where`, read by the key the association keeps on it; a record that was read
-  keeps its values. The parent resource, with its one-to-many field, must be registered in the
-  module that serves the child's route: otherwise the keys are ignored, and the log says so.
-- **Fields the form does not offer saved**: a save wrote every key the client sent, including
-  fields the form layout leaves out or marks read-only, disabled or omitted, fields of embeds and
-  one-to-one forms, and the stored value of an upload field. A save keeps only the fields the form
-  offers for editing, plus the form's own keys that start with `_`, and applies the same rule
-  inside embeds and one-to-one forms with their own layouts; an upload field's value comes only
-  from its `consume`, and a new child's one-to-many parent key comes from the server. A control of
-  your own named under the form is dropped too, with no error on the page: the save logs a warning that names the keys it drops at the top level of the form, and a name that starts with `_` keeps it. A renderer of your own
-  writes a field in its own shape when it is declared for the form, with `edit_renderer:`, with
-  `renderer:` on the field in the form layout, or in the form layout's `renderers:` table. A `renderer:` the layouts share does so for a field of one
-  input only: an association, an embed and a list the default renderer only shows keep the default
-  rules, since such a renderer may leave the form to the default one. The renderers of the
-  library's catalog, such as `:badge` or `:toggle_switch`, take the single value their input
-  submits.
-- **Withheld files downloaded**: the download event served the file of any upload field of the open
-  record, even when `downloadable?` hid its button, the layout left the field out, or the handler
-  hid it with `:fields_to_reject`. It serves only a field the layout renders, the handler does not
-  hide and `downloadable?` allows.
+- **Code evaluated from the client**: the one-to-many child `"delete"` event passed client strings to `Code.eval_string/1`; the delete now resolves from the server's configuration.
+- **Hidden fields read through the index filter**: the filter took any field and operator from the client; it applies only the `filterable?` fields and the conditions the filter bar lists.
+- **Removed delete actions still deleted**: removing a default delete action only hid its button; its delete event is now refused.
+- **Records outside a `where` opened and deleted by id**: such a record opened by URL and was deleted; it now redirects to the index with "Item not found" and is not deleted.
+- **Records outside a `where` listed as options**: select options, many-to-many candidates and one-to-many rows are read with the related resource's `where`.
+- **Unbounded routing-stack decompression**: the routing-stack parameter is bounded at 64 KiB; a malformed value yields an empty stack.
+- **A record outside a `where` saved through the URL**: `related_key` and `parent_id` replaced fields of a record already read; they now apply only to a new record whose parent is within its `where`.
+- **Fields the form does not offer saved**: a save wrote every key the client sent; it keeps only the fields the form offers for editing, plus keys that start with `_`.
+- **Withheld files downloaded**: the download event served any upload field of the open record; it serves only a field the layout renders and `downloadable?` allows.
 
 ### Fixed
 
-- **Malformed client input**: a malformed or out-of-range page number, page size, filter value,
-  filter condition, section tab, upload or download field, upload reference, toggle-all field,
-  record-navigator entry, record id, routing-stack entry or route path is ignored instead of
-  stopping the LiveView, and so is an event value that is not a map, or a map where a form field
-  takes a single value. A routing stack keeps only local paths that LiveView can decode, query
-  and fragment included, and the stack goes before a fragment. A patch to a path another view serves, or no route serves, navigates instead; a
-  record URL with a trailing `/` moves to the next record by a valid path, and a save with nothing
-  to go back to returns to the index. An event a view or component does not handle, or one whose
-  parameters do not match, changes nothing; before, the form and the show view raised. A value
-  that does not fit its column, from a filter or a configured `where`, matches no record and logs a
-  warning that names the value and its field when the backend names it; on the Ecto backend this
-  covers a number beyond the column's range and text with a NUL byte or a character the database's encoding lacks, and a `nil` or unfit id
-  reads as no record. Filter text with a NUL or invalid UTF-8 is ignored. The infinite-scroll page
-  size comes from the layout, never from the client, and a toggle-all is not started again while
-  one runs. An open show whose record an update moves out of the `where` closes with "Item not found", and one whose record is deleted closes with "Item deleted successfully". Toggle-all lists candidates only for a many-to-many or multiple select of the
-  form. A form that submits nothing under its own name saves with empty params. An embed submitted
-  with no value is left as it is, an `embeds_one` or one-to-one form validated without its primary
-  key takes it from the record, as a save does, and one that offers nothing for editing writes
-  nothing to a record without it. A list where an input takes one value is ignored, and so are,
-  inside an embed or a one-to-one form, a form-library key that is not text, and a form type; entries of a list
-  that do not come under their position leave the list as it is. While a form validates, an association or an embed its layout does not place is dropped, and a toggle-all for a field the form does not toggle changes
-  nothing. A date with a signed year or the year 0000 is not applied by a filter nor taken by a date input of the default renderer, and a number with more than three hundred digits in a row is not applied by a filter nor taken by a form; a filter also leaves out a year that is not four digits, and a stored date-time outside the years 0000 to 9999 shows as its text instead of stopping the page; a text condition on a column PostgreSQL cannot match as text, such as a native enum or binary data, matches no record on the Ecto backend; and after a read that finds nothing, selecting
-  the page or changing page reads nothing more. A path with an empty segment or with an id that
-  reads as `show` or `edit` resolves to its index, and any path LiveView would refuse goes to the
-  index instead of raising. In a show view, the events of an embeds-many entry list change
-  nothing. A changeset message with a `%{...}` that names none of its options is shown as it is.
-- **Ash index pages**: on Ash, changing page, the infinite scroll, the record navigator across a
-  page, "select page" and "select all" read the resource without the index's `where`, filter and
-  order, so page 2 listed records the `where` leaves out and a selection took records the filter
-  did not list. A page change keeps the index's query options, as on Ecto.
-- **Nested validation errors**: on the Ecto backend, a save refused for an error in an embed, a
-  one-to-one child or an embeds-many entry, or for two errors on one field, stopped the LiveView.
-  The form stays open and the flash lists each error with its path, such as `emails.email`.
-- **`:color` and `:url` renderers**: the `:color` renderer wrote the stored value into an inline
-  style, so a stored text could add its own CSS to the page, and the `:url` renderer raised on a
-  stored value with a scheme a link refuses, such as `javascript:`, which stopped the show view
-  for every user. A value that is not a colour is shown without a style, and a value with such a
-  scheme is shown as text.
-- **Ash embedded entries with a primary key**: on an Ash form, an entry submitted after another
-  one was removed took the id, and the attributes the form does not show, of the removed one,
-  because the entries were paired with the stored ones by position. They are paired by their
-  primary key, and an entry added in the same edit is a new one.
-- **Two `embeds_many` fields in one form**: a form whose record held an entry in each of two
-  `embeds_many` fields did not open, because the remove buttons of both lists shared their ids.
-  The id now carries the field: `auix-remove-button-<form field id>-<index>`, for example
-  `auix-remove-button-product_contacts-0`. A host selector on `auix-remove-button-<index>` must
-  follow.
-- **Row and child links**: the show, edit and child links of the index and of a one-to-many list
-  escape the record id and the parent key, so an id holding `#`, `?`, `/` or `&` opens its own
-  record.
-- **Adding an embeds-many entry before changing it**: submitting the add-entry form of an
-  embeds-many field before changing any of its inputs stopped the LiveView; the form stays open.
-- **Removing embeds-many entries**: once its last entry was removed, an embeds-many field stopped
-  the LiveView on the next change or save, so the removal was never saved. The form submits the
-  emptied field and the save removes the entries. On an Ash form, removing an entry renamed the
-  form after the field and emptied the entries left, so they were lost on save; the form keeps its
-  name and the entry removed is the one that goes.
-- **A new form opened by its URL**: a form opened at `/new` directly, with no page to go back to,
-  stayed open after a save. The save returns to the index, and closing the form patches to the
-  index instead of mounting it again. The view's `uri_path` no longer ends in `/new` while that
-  form is open, so the index behind it keeps its links and its DOM ids. A new record whose form lists its children opened a path no
-  route serves, or stopped the LiveView when the link's stack held nothing to go back to, after
-  the record was created; it opens its own edit path.
-- **Clear filters**: a text column returns to its default `contains` condition instead of `equals`.
-- **Refused row delete**: a row delete the backend refuses, such as one an Ash policy forbids, keeps
-  the row and shows "Item could not be deleted" instead of stopping the LiveView.
-- **One-to-many list keys**: the list matches its children by the association's own keys instead of
-  the parent's primary key, which differ when the association does not use the primary key.
+- **Malformed client input**: a malformed or out-of-range page, filter, tab, upload, record id, routing-stack entry, route path or event value no longer stops the LiveView.
+- **Unhandled events**: an event a view or component does not handle changes nothing; the form and show view used to raise.
+- **Values a column cannot hold**: a filter or `where` value that does not fit matches no record and logs a warning; filter text with a NUL or invalid UTF-8 is ignored.
+- **Dates and numbers**: a date with a signed year or year 0000, and a number of more than 300 digits in a row, are not taken by a filter or a form.
+- **Routing paths**: a path with an empty segment or an id reading as `show` or `edit` resolves to the index, and a patch to a path another view serves navigates.
+- **Row and child links**: an id holding `#`, `?`, `/` or `&` opens its own record.
+- **Open show after a change**: it closes with "Item not found" when an update moves the record out of the `where`, and with "Item deleted successfully" when it is deleted.
+- **Infinite scroll and paging**: the page size comes from the layout, and an empty read is not repeated.
+- **Toggle-all**: it lists candidates only for a many-to-many or multiple select and does not restart while it runs.
+- **Embeds and one-to-one forms**: an embed submitted with no value is left as it is, and validation takes the primary key from the record.
+- **Validation of unplaced fields**: an association or embed the layout does not place is dropped while validating, as on a save.
+- **Ash index pages**: changing page, infinite scroll, the record navigator, "select page" and "select all" read without the index's `where`, filter and order; they keep them.
+- **Nested validation errors on Ecto**: an error on a nested record or several on one field crashed the LiveView; the flash lists them all.
+- **Embeds-many entries**: adding an entry before changing the form, and removing the last entry, no longer stop the LiveView.
+- **Two `embeds_many` fields in one form**: a form with entries in both did not open; the remove button id is `auix-remove-button-<form field id>-<index>`.
+- **Ash embeds-many removal**: removing an entry renamed the form, lost the entries left and, for a saved entry, removed the wrong one.
+- **Ash embedded entries with a primary key**: entries are paired by primary key, not position.
+- **`:color` and `:url` renderers**: a stored text could add CSS to the page and a `javascript:` link stopped the show view; both now show as text.
+- **A new form opened by its URL**: it stayed open after a save and left `/new` in `uri_path`; the save returns to the index and a new record with children opens its own edit path.
+- **Clear filters**: a text column returns to `contains`, not `equals`.
+- **Refused row delete**: a delete the backend refuses keeps the row and shows "Item could not be deleted".
+- **One-to-many list keys**: the list matches its children by the association's own keys, not the parent's primary key.
 
 ### Changed
 
-- **Package dependencies**: `ash_postgres`, `bandit`, `esbuild`, `phoenix_live_dashboard`,
-  `telemetry_metrics` and `telemetry_poller` serve only the library's own demo and test app, and are
-  no longer required by the package; `ecto_sql` and `postgrex` come through `aurora_ctx`. The
-  package starts no application of its own and ships no demo assets.
+- **Package dependencies**: `ash_postgres`, `bandit`, `esbuild`, `phoenix_live_dashboard`, `telemetry_metrics` and `telemetry_poller` serve only the demo and test app and are no longer required; the package starts no application and ships no demo assets.
 
 ## [0.1.7] - 2026-10-12
 
