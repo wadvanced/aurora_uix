@@ -5,18 +5,25 @@ this is a dynamic wishlist that evolves based on community feedback, adoption pa
 
 **Note**: Priorities and implementation order will be determined based on community adoption, feature requests, and identified pain points.
 
-## Current Status: v0.1.7
+## Current Status: v0.1.8
 
-Aurora UIX v0.1.7 adds a sort control to the mobile card view and a `sort_disabled?` index layout option, fixes invalid CSS id selectors for ids that start with a digit, and removes the `:or_where` and `:select` index options that never reached the query.
+Aurora UIX v0.1.8 is a maintenance release: it closes the flaws of advisory GHSA-527q-522x-79x4, fixes malformed client input, Ash index paging and embeds-many handling, and needs no code changes unless one of the listed changes affects a project; see the What's New guide.
 
-**Recent Changes (v0.1.7)**:
+**Recent Changes (v0.1.8)**:
+- Records a `where` leaves out no longer open or delete by id, and a `where` bounds select options, many-to-many candidates and one-to-many rows
+- A save writes only the fields the form offers for editing, plus keys that start with `_`
+- The index filter applies only `filterable?` fields; removed delete actions no longer delete
+- Malformed client input, nested validation errors and embeds-many entry edits no longer stop the LiveView
+- Ash index pages keep the index's `where`, filter and order
+
+**Previous Release (v0.1.7)**:
 - Sort control (field select and direction button) in the mobile card view
 - `sort_disabled?` index layout option turns user sorting off
 - Attribute-based id selectors (`uix_id_selector/2`) fix delete actions on ids starting with a digit
 - `:or_where` and `:select` are no longer accepted as index layout options
 - Updated `ash` and `ash_postgres`
 
-**Previous Release (v0.1.6)**:
+**Earlier Release (v0.1.6)**:
 - Sortable index column headers
 - Predefined field renderers (`:toggle_switch`, `:color`, `:badge`, `:progress_bar`, `:url`, `:rating`) and a `renderers:` map by HTML type
 - Live updates across sessions through Phoenix PubSub (`Aurora.Uix.Events`)

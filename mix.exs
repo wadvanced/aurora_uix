@@ -55,7 +55,6 @@ defmodule Aurora.Uix.MixProject do
           "guides/overview/overview.md",
           "guides/introduction/getting_started.md",
           "guides/whats_new/0.1.8.md",
-          "guides/whats_new/0.1.7.md",
           "guides/core/resource_metadata.md",
           "guides/core/ash_integration.md",
           "guides/core/layouts.md",
