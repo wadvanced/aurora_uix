@@ -1,6 +1,6 @@
 # Changelog for Aurora UIX
 
-## [0.1.8]
+## [0.1.8] - 2026-12-02
 
 **Maintenance release**
 
