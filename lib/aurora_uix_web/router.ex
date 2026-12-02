@@ -10,6 +10,9 @@ defmodule Aurora.UixWeb.Router do
   import Aurora.Uix.RouteHelper
   import Aurora.UixWeb.Routes
 
+  # The demo/test endpoint only; host applications define their own router and pipelines and
+  # never route through this one. A CSP here would not protect a host.
+  # sobelow_skip ["Config.CSP"]
   pipeline :browser do
     plug(:accepts, ["html"])
     plug(:fetch_session)

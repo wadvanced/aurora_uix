@@ -21,12 +21,32 @@ defmodule Aurora.Uix.Test.NavigationTest do
     assert Navigation.path(nav, :edit, 7) == "/a/products/7/edit"
     assert Navigation.path(nav, :show_edit, 7) == "/a/products/7/show-edit"
 
+    # An id is one path segment, in the paths the links of the templates build too.
+    assert Navigation.path(nav, :show, "x/y?z#w") == "/a/products/x%2Fy%3Fz%23w/show"
+    assert Helpers.path_segment("x/y?z#w") == "x%2Fy%3Fz%23w"
+    assert Helpers.path_segment(7) == "7"
+    assert Helpers.query_value("x&y#z") == "x%26y%23z"
+
+    # The router also serves a trailing `/`; the current path is kept without it.
+    assert Navigation.put_current_path(nav, "/a/products/7/show/").current_path ==
+             "/a/products/7/show"
+
+    assert Navigation.put_current_path(nav, "/").current_path == "/"
+
+    # So does it a path with empty segments, which LiveView refuses to navigate to.
+    assert Navigation.put_current_path(nav, "http://localhost//a//products/7/show/").current_path ==
+             "/a/products/7/show"
+
     for {path, live_action, expected} <- [
           {"/a/products", :index, "a/products"},
           {"/a/products/7/edit", :edit, "a/products"},
           {"/a/products/7/show", :show, "a/products"},
           {"/a/products/7/show-edit", :show_edit, "a/products"},
-          {"/a/products/new", :new, "a/products"}
+          {"/a/products/new", :new, "a/products"},
+          # An id that reads as an action suffix is still the id.
+          {"/a/products/show/show", :show, "a/products"},
+          {"/a/products/edit/edit", :edit, "a/products"},
+          {"/a/products/new/show-edit", :show_edit, "a/products"}
         ] do
       resolved =
         [current_path: path]
@@ -56,6 +76,53 @@ defmodule Aurora.Uix.Test.NavigationTest do
            |> Navigation.encode_stack()
            |> URI.decode_www_form()
            |> Navigation.decode_stack() == stack
+
+    # A stack comes from the client: an entry whose path leaves the site is dropped.
+    foreign =
+      Stack.new([
+        %{type: :patch, path: "/a/products"},
+        %{type: :navigate, path: "//elsewhere.example/x"},
+        %{type: :navigate, path: "/\\elsewhere.example/x"},
+        %{type: :navigate, path: "https://elsewhere.example/x"}
+      ])
+
+    assert foreign
+           |> Navigation.encode_stack()
+           |> URI.decode_www_form()
+           |> Navigation.decode_stack() == Stack.new([%{type: :patch, path: "/a/products"}])
+
+    # Entries that are not objects with a text path and type are dropped too.
+    for values <- [[1], ["x"], [[1]], [%{"path" => 1, "type" => "patch"}], [%{"type" => "patch"}]] do
+      assert %{values: values}
+             |> Jason.encode!()
+             |> :zlib.compress()
+             |> Base.encode64()
+             |> Navigation.decode_stack() == Stack.new([])
+    end
+
+    assert Navigation.local_path?("/a/products/7/show")
+    assert Navigation.local_path?("/a/products?page=2&name=caf%C3%A9")
+    refute Navigation.local_path?("//elsewhere.example")
+    refute Navigation.local_path?(nil)
+
+    # A path LiveView cannot decode: an escape that is malformed or not UTF-8.
+    refute Navigation.local_path?("/a/products?x=%FF")
+    refute Navigation.local_path?("/a/%FF/show")
+    # LiveView decodes what follows a `#` as the query, so it must decode; a fragment that does is
+    # kept, after the routing stack.
+    refute Navigation.local_path?("/a/products#x=%FF")
+    assert Navigation.local_path?("/a/products/7/show#comments")
+
+    assert {_nav, %{path: "/a/products/7/show?routing_stack=" <> rest}} =
+             [current_path: "/a/products"]
+             |> Navigation.new()
+             |> Navigation.forward(to: "/a/products/7/show#comments")
+
+    assert String.ends_with?(rest, "#comments")
+
+    # With no current path and an empty stack, going back falls back to the index.
+    assert {_nav, %{path: "/a/products?routing_stack=" <> _stack}} =
+             [uri_path: "a/products", current_path: ""] |> Navigation.new() |> Navigation.back()
 
     assert_raise KeyError, fn -> Navigation.new(mode: :local) end
 
@@ -196,6 +263,18 @@ defmodule Aurora.Uix.Test.NavigationTest do
 
     assert route == %{type: :navigate, path: "/a/products/7/edit?routing_stack=" <> @empty}
     assert nav2.stack == Stack.new()
+
+    # A view that knows its own path goes to its record's edit path, whatever the stack holds. Its
+    # own index is dropped from the stack; any other origin stays the way back.
+    for {origin, kept} <- [{"/a/products?page=2", []}, {"/a/parents/1/edit", :origin}, {nil, []}] do
+      stack = if origin, do: Stack.new([%{type: :navigate, path: origin}]), else: Stack.new()
+      own = Navigation.new(uri_path: "a/products", stack: stack)
+      expected = if kept == :origin, do: stack, else: Stack.new()
+
+      assert {%{stack: ^expected},
+              %{type: :navigate, path: "/a/products/7/edit?routing_stack=" <> _}} =
+               Navigation.back_to_edit(own, 7)
+    end
   end
 
   @spec assert_puts() :: term()
@@ -214,9 +293,8 @@ defmodule Aurora.Uix.Test.NavigationTest do
   defp assert_missing_origin do
     assert_raise FunctionClauseError, fn -> Navigation.forward(Navigation.new(), patch: "/x") end
 
-    assert_raise Aurora.Uix.Stack.EmptyStackError, fn ->
-      Navigation.back_to_edit(Navigation.new(), 7)
-    end
+    # An empty stack, which a crafted URL can leave, goes back as `back/1` does.
+    assert Navigation.back_to_edit(Navigation.new(), 7) == Navigation.back(Navigation.new())
   end
 
   @spec targeted_link(map()) :: Phoenix.LiveView.Rendered.t()

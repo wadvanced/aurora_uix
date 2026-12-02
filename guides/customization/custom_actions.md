@@ -319,6 +319,36 @@ end
 
 All operations accept `{action_name, &function/1}` pairs (except remove, which only needs the name). A row action also takes options as a third element: `{action_name, &function/1, destructive?: true}`.
 
+### Removed delete actions
+
+Removing a default delete action also turns off the delete it sends, since a client can send the
+event without the button:
+
+| Removed action | Refused event |
+|---|---|
+| `remove_row_action: :default_row_delete` in `index_columns` | `"delete"` from a row |
+| `remove_selected_action: :default_selected_delete_all` in `index_columns` | `"selected-delete_all"` |
+| `remove_row_action: :default_row_delete` on a one-to-many field | `"auix_delete_child"` |
+
+A one-to-many field that the form layout leaves out refuses `"auix_delete_child"` as well.
+
+The child delete of a one-to-many list is the event `"auix_delete_child"` with the child's `id`
+and the field's name as `association`. Before 0.2.1 it was `"delete"` with `context`,
+`get_function` and `delete_function`; a `"delete"` that still carries those keys is ignored, so
+an action of your own copied from the old default deletes nothing until it sends the new event.
+
+`replace_row_action: {:default_row_delete, ...}` and
+`replace_selected_action: {:default_selected_delete_all, ...}` keep the name, so the library still
+deletes for the replacement. A delete action of your own, under another name, deletes in its own
+handler code.
+
+The other actions only show or hide a control. Removing `:default_new`, `:default_row_edit` or
+`:default_edit` leaves their routes in place: mount the resource with `only:` or `except:` in the
+router to drop them (see
+[Only Some Routes](../introduction/getting_started.md#only-some-routes)). Removing `:default_save` leaves the form's
+submit in place. Whatever an action does, the writes it reaches stay the backend's to authorize, in
+the changeset or in the Ash action's policies.
+
 ## Configuring Actions via Layout DSL
 
 Actions are configured in your UI layout definition using the `auix_create_ui` DSL. The configuration pattern is declarative and happens at compile time:

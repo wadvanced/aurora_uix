@@ -274,7 +274,7 @@ end
 
 ### Step 4: Add to Router
 
-Route each resource as [Getting Started](../introduction/getting_started.md#3-add-routes-to-router)
+Route each resource as [Getting Started](../introduction/getting_started.md#add-routes-to-the-router)
 describes, naming the generated modules: `auix_live_resources("/posts", BlogViews.Post)`, and the same
 for `BlogViews.Author` and `BlogViews.Category`. The stylesheet and the JavaScript hooks are set up as
 in [Getting Started](../introduction/getting_started.md) too.

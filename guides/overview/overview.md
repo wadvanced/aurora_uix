@@ -45,6 +45,7 @@ Aurora UIX generates optimized LiveView modules and HEEx templates at compile ti
 
 - **Complete CRUD views** - Index, show and form views from your resource metadata and layouts
 - **Two backends** - Ecto schemas with [`aurora_ctx`](https://hexdocs.pm/aurora_ctx) contexts, or Ash resources, detected automatically
+- **Stand-alone components** - The index, form and show views also come as [LiveComponents](../core/components.md), generated [alone](../core/components.md#generating-the-components-alone) or with the routed LiveView, to place inside LiveViews you write
 - **Associations and embeds** - `belongs_to`, `has_many`, `has_one`, `many_to_many`, `embeds_one` and `embeds_many`
 - **File uploads** - An [`upload` block](../core/resource_metadata.md#file-uploads) turns a field into a LiveView upload
 - **Compile-time checks** - An unknown or mistyped DSL option fails compilation at the line that declares it
@@ -56,10 +57,6 @@ Aurora UIX generates optimized LiveView modules and HEEx templates at compile ti
 - **Live updates** - With a PubSub server configured, [open lists re-read their page](../core/live_updates.md) when another session saves or deletes a record
 - **Ash authorization** - The current actor is [passed to every generated call](../core/ash_authorization.md#authorization-and-policies), so your policies apply
 - **Ash calculations and aggregates** - [Discovered and loaded](../core/ash_integration.md#calculations-and-aggregates) like any other field
-
-### Embed
-
-- **[Reusable components](../core/components.md)** - Place the generated index, form and show views inside LiveViews you write
 
 ### Adapt
 
@@ -217,7 +214,7 @@ Ready to build your first Aurora UIX interface? Follow these steps:
 2. **[Resource Metadata Guide](../core/resource_metadata.md)** - Learn how to configure resources
 3. **[Layout System Guide](../core/layouts.md)** - Get to know the layout DSL
 4. **[Reusable Components Guide](../core/components.md)** - Embed the generated views in your own LiveViews
-5. **[Organizing Modules Guide](../core/organizing_modules.md)** - Share metadata and layouts, and reuse generated modules
+5. **[Reusing Resource Metadata and Layouts Guide](../core/organizing_modules.md)** - Share metadata and layouts, and reuse generated modules
 
 ### Customization & Extension
 

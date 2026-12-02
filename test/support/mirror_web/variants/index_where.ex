@@ -5,6 +5,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.IndexWhere do
   ## Key Features
 
   - Declares a product index ordered by name and bounded by a reference `where`
+  - Lists only the active products, while the get function reads every product
 
   ## Key Constraints
 
@@ -29,6 +30,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.IndexWhere do
 
       mirror_resource :product do
         order_by(:reference)
+        active_products_list()
       end
 
       auix_create_ui do

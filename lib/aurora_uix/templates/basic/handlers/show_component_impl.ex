@@ -71,7 +71,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
 
       @doc false
       @impl LiveComponent
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false
@@ -128,15 +128,22 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
   `{:noreply, Socket.t()}` - The updated socket after handling the event.
 
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) ::
+  @spec auix_handle_event(binary(), term(), Socket.t()) ::
           {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
 
-  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket) do
-    %{"sections_id" => sections_id, "tab_id" => tab_id} = Jason.decode!(sections_tab_id)
+  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket)
+      when is_binary(sections_tab_id) do
+    case Jason.decode(sections_tab_id) do
+      {:ok, %{"sections_id" => sections_id, "tab_id" => tab_id}} ->
+        socket = Phoenix.LiveView.clear_flash(socket)
+        {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
 
-    socket = Phoenix.LiveView.clear_flash(socket)
-
-    {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
+      _malformed ->
+        {:noreply, socket}
+    end
   end
 
   def auix_handle_event("auix_download_upload", %{"field" => field}, socket) do
@@ -150,11 +157,19 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl do
       ),
       do: {:noreply, report_intent(socket, {:closed})}
 
-  def auix_handle_event("auix_open", params, socket), do: {:noreply, report_open(socket, params)}
-
-  def auix_handle_event(event, params, _socket) do
-    raise "Event not handled. event: #{inspect(event)}. params: #{inspect(params)}"
+  # The Edit action opens the record the view shows; an id sent by the client is not used.
+  def auix_handle_event(
+        "auix_open",
+        %{"action" => "edit"},
+        %{assigns: %{auix: %{notify: _notify} = auix}} = socket
+      ) do
+    id = BasicHelpers.primary_key_value(auix.entity, auix.primary_key)
+    {:noreply, report_open(socket, %{"action" => "edit", "id" => id})}
   end
+
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @spec assign_layout_options(Socket.t()) :: Socket.t()
   defp assign_layout_options(socket) do

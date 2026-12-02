@@ -1,37 +1,47 @@
 # Changelog for Aurora UIX
 
-## [0.2.1] - 2026-11-26
+## [0.2.1] - 2026-12-02
 
 **Reusable components, index cards and a refreshed look**
 
 This release lets the index, form and show UIs be embedded as components in any LiveView, adds action
 icons and a card layout for the index list, refreshes the look of every theme and adds Blue Graphite,
-fixes a set of form, index and Ash backend bugs, and updates dependencies. It has three compile-time
-breaking changes: see the What's New guide for the upgrade checklist.
+fixes a set of form, index and Ash backend bugs, closes the flaws listed under Security, and updates
+dependencies. It has twelve breaking changes, marked **(breaking)**, six of which stop compilation: see the
+[What's New](guides/whats_new/0.2.1.md#upgrading-from-0-1-x) guide for the upgrade steps.
+
+### Security
+
+Advisory [GHSA-527q-522x-79x4](https://github.com/wadvanced/aurora_uix/security/advisories/GHSA-527q-522x-79x4).
+Every release from 0.1.0 through 0.1.7, and 0.2.0, with their release candidates, has every flaw
+below; 0.2.1 and 0.1.8 each fix all of them.
+
+- **Code evaluated from the client**: the one-to-many child `"delete"` event passed client strings to `Code.eval_string/1`; the delete now resolves from the server's configuration.
+- **Hidden fields read through the index filter (breaking)**: the filter took any field and operator from the client; it applies only the `filterable?` fields and the conditions the filter bar lists.
+- **Removed delete actions still deleted (breaking)**: removing a default delete action only hid its button; its delete event is now refused.
+- **Records outside a `where` opened and deleted by id (breaking)**: such a record opened by URL and was deleted; it now redirects to the index with "Item not found" and is not deleted.
+- **Records outside a `where` listed as options**: select options, many-to-many candidates and one-to-many rows are read with the related resource's `where`.
+- **Unbounded routing-stack decompression**: the routing-stack parameter is bounded at 64 KiB; a malformed value yields an empty stack.
+- **A record outside a `where` saved through the URL**: `related_key` and `parent_id` replaced fields of a record already read; they now apply only to a new record whose parent is within its `where`.
+- **Fields the form does not offer saved (breaking)**: a save wrote every key the client sent; it keeps only the fields the form offers for editing, plus keys that start with `_`.
+- **Withheld files downloaded**: the download event served any upload field of the open record; it serves only a field the layout renders and `downloadable?` allows.
 
 ### Added
 
-- **Reusable components**: `IndexComponent`, `FormComponent` and `ShowComponent` can be embedded in
-  any LiveView (Reusable Components guide).
-- **Destructive row actions**: `destructive?: true` marks a row action; index cards list it last in
-  their menu, in the danger color (Custom Actions guide, "Row actions in cards").
-- **Action icons**: default actions show an icon (Custom Actions guide, "Action Icons").
+- **Reusable components**: `IndexComponent`, `FormComponent` and `ShowComponent` can be embedded in any LiveView (Reusable Components guide).
 - **Index cards**: a card layout for the index list (Layouts guide, "Index Cards").
-- **Blue Graphite theme**: `:blue_graphite`, a slate theme with a blue primary and graphite table
-  headers, in light and dark (Theming guide, "Built-in Themes").
-- **Success and warning flashes**: `auix-flash--success` and `auix-flash--warning`, rendered by the
-  index, form and show views (Theming guide, "Status and selection colors").
-- **Selection colors**: a selected index row and a selected index card use the theme's selection
-  colors (Theming guide, "Status and selection colors").
-- **Upload file cards**: a stored upload shows as a card with a file icon, its name, its type and
-  size, an icon button to download and, in the form, one to replace it. An empty upload shows a
-  styled "Choose file" button with the accepted types, and selected files are listed as cards. The
-  new `file_info` upload option describes the stored file; without a name the card shows the field
-  label (Resource Metadata guide, "File Uploads").
+- **Action icons**: default actions show an icon (Custom Actions guide, "Action Icons").
+- **Destructive row actions**: `destructive?: true` marks a row action; index cards list it last, in the danger color.
+- **Blue Graphite theme**: `:blue_graphite`, a slate theme with a blue primary, in light and dark (Theming guide).
+- **Success and warning flashes**: `auix-flash--success` and `auix-flash--warning`, rendered by the index, form and show views.
+- **Selection colors**: a selected index row and card use the theme's selection colors.
+- **Upload file cards**: a stored upload shows as a card with its name, type and size and a download and a replace button; the `file_info` upload option describes the file.
 
 ### Changed
 
-- **Updated Dependencies**
+- **Package dependencies**: `ash_postgres`, `bandit`, `esbuild`, `telemetry_metrics` and `telemetry_poller` serve only the demo and test app and are no longer required; the package starts no application and ships no demo assets.
+- **Minimum dependency versions**: `ash ~> 3.38` and `phoenix_html ~> 4.4`.
+- **Development dependencies**: the library's own lock, not requirements of the package
   - ash: 3.36.1 -> 3.38.1
   - ash_phoenix: 2.3.25 -> 2.3.26
   - ash_postgres: 2.15.1 -> 2.16.0
@@ -44,272 +54,114 @@ breaking changes: see the What's New guide for the upgrade checklist.
   - phoenix_html: 4.3.0 -> 4.4.0
   - phoenix_live_view: 1.2.13 -> 1.2.15
   - postgrex: 0.22.4 -> 0.23.0
+  - sobelow: new, 0.19.0 (run by `mix consistency`)
   - sourceror: 1.12.4 -> 1.13.0
-- **Minimum dependency versions**: `ash ~> 3.38`, `ash_postgres ~> 2.16`, `bandit ~> 1.15` and
-  `phoenix_html ~> 4.4`.
-- **Generated module names (breaking)**: a duplicate generated module name fails compilation, and a
-  resource on an embedded-only schema (an Ash embedded resource, an Ecto schema without a table)
-  generates no modules, whatever its name (What's New in 0.2.1, "Upgrading from 0.2.0").
-- **Field `resource:` option (breaking)**: `resource:` on an embedded field or on an association
-  names the resource that renders it, on both backends. An unknown name, a resource on another
-  schema, and `resource:` on any other field fail compilation (What's New in 0.2.1, "Upgrading from
-  0.2.0").
-- **Custom fields parsers (breaking)**: a custom fields parser defines `embedded_schema?/1`; without
-  it the views module does not compile (Advanced Usage guide).
-- **Embedded resources on the Ecto backend**: a resource declared on a schema without a table
-  needs no `context:` and no CRUD functions.
-- **Atom without `one_of` warning (Ash)**: the compile-time warning is emitted only for a field a
-  generated form places and can write. Calculations, aggregates, read-only fields and fields only an
-  index or a show layout places no longer warn, and the message names the views module.
-- **Associations to imported resources**: an association links to a resource imported with
-  `@auix_resource_metadata`.
+- **Generated module names (breaking)**: a duplicate generated module name fails compilation, and a resource on an embedded-only schema generates no modules.
+- **Field `resource:` option (breaking)**: `resource:` names the resource that renders an embedded field or an association, on both backends; an unknown name, another schema or any other field fails compilation.
+- **Custom fields parsers (breaking)**: a custom fields parser defines `embedded_schema?/1`; without it the views module does not compile.
+- **Embedded resources on the Ecto backend**: a resource on a schema without a table needs no `context:` and no CRUD functions.
+- **Associations to imported resources**: an association links to a resource imported with `@auix_resource_metadata`.
 - **One-to-many lists**: a one-to-many list in a form or show view is an embedded `IndexComponent`.
-- **Mobile actions and cards**: below 640px a default action button shows only its icon and the card
-  sort control is a single icon menu; an index card has a menu of row actions and opens the show view
-  when tapped (Layouts guide, "Index Cards").
-- **Form navigation in LiveView tests**: the generated `Index` LiveView redirects after a form saves
-  or closes (What's New in 0.2.1, "Upgrading from 0.2.0").
-- **Index card styling (CSS class changes)**: the `auix-items-card-*` classes changed (Styling
-  guide, "Class reference").
-- **Refreshed look (CSS class changes)**: inputs, buttons, groups, embedded records, sections,
-  modals, the index table, cards and menus take a new frame in every theme; `auix-button--danger`
-  is new (Styling guide, "Class reference"). Hosts that override `--auix-*` variables or `.auix-*`
-  rules should read the heads-up in the What's New guide (What's New in 0.2.1, "Heads-up: refreshed
-  look and CSS overrides").
-- **Vitreous Marble colors**: the primary button and the current page are teal, table headers pale
-  cyan, the active tab teal and the row selection a stronger cyan.
-- **White Charcoal error colors**: the input error border is rose-500 `#F43F5E` and the inline
-  error text rose-700 `#BE123C`.
-- **Theme CSS sanitizer**: theme rules may set `resize` to one of `none`, `block`, `both`,
-  `vertical`, `horizontal`, `inline`, and `content` to one plain quoted string such as `""`; any
-  other value of either property is dropped. `object-fit` is allowed too.
+- **Atom without `one_of` warning (Ash)**: emitted only for a field a generated form places and can write, and it names the views module.
+- **Mobile actions and cards**: below 640px a default action shows only its icon, the card sort control is a single icon menu, and a card opens the show view when tapped.
+- **Form navigation in LiveView tests**: the generated `Index` LiveView redirects after a form saves or closes (What's New, "Breaking changes in 0.2.1").
+- **Refreshed look (CSS class changes)**: new frames for inputs, buttons, groups, embeds, sections, modals, table, cards and menus, and new `auix-items-card-*` and `auix-button--danger` classes (Styling guide, "Class reference").
+- **Vitreous Marble colors**: teal primary button, current page and active tab, pale cyan table headers, stronger cyan row selection.
+- **White Charcoal error colors**: input error border rose-500 `#F43F5E`, inline error text rose-700 `#BE123C`.
+- **Theme CSS sanitizer**: theme rules may set `resize`, `content` (one plain quoted string) and `object-fit`; any other value of those properties is dropped.
 
 ### Deprecated
 
-- **`save_entity/2` and `apply_action/2` handler callbacks**: renamed `auix_save_entity/2` (FormImpl)
-  and `auix_apply_action/2` (IndexImpl), like every other handler callback. The old names are
-  removed in 0.3; until then an override of them still runs (LiveView guide, "Handler Hooks").
+- **`save_entity/2` and `apply_action/2` handler callbacks**: renamed `auix_save_entity/2` and `auix_apply_action/2`; an override of the old names still runs until they are removed in 0.3.
 
 ### Fixed
 
-- **daisyUI bridge in dark mode**: primary buttons, the current page number and embedded record
-  counts had light text on a light background. The bridge now uses the theme's dark text there. A
-  bridge file already in an application is replaced only by `mix auix.gen.stylesheet --force`.
-- **Association and embed index columns**: `index_columns` accepted an association or embed field
-  and then showed no column for it, with no error. Naming one now fails compilation, listing the
-  fields the index table cannot show.
-- **Record navigator with unsaved changes**: in an edit form, the record navigator's previous and
-  next arrows moved to the other record and dropped the typed changes without asking. With the
-  unsaved-changes guard on, the arrows now open the discard-changes dialog first, as closing the
-  form does; "Discard changes" then moves to the record.
-- **Delete through a bang context function**: on the Ecto backend, a context whose only delete
-  function is `delete_<module>!/1` (or a `delete_function` given as a bang function) had every
-  successful delete reported as "Item could not be deleted", because the bang function returns the
-  record instead of `{:ok, record}`. The returned record is now taken as a successful delete.
-- **Record navigator off the loaded page**: opening the show or edit URL of a record that is not on
-  the loaded index page (a direct link to a record of page 2, for example) showed the navigator
-  counter as `0 / N`. The navigator is now hidden when the record's position is unknown.
-- **Show labels for predefined renderers**: a show view drew no label for a field rendered with
-  `:toggle_switch`, `:color` or `:badge`. These renderers now draw the label above the widget in the
-  show view, as `:progress_bar`, `:url` and `:rating` do; the index cell is unchanged.
-- **Flash after a save**: a flash message was rendered wrapped in quotes, and saving a new record
-  reported it as updated. The message is now rendered as written, and a new record reports
-  "<Name> created successfully".
-- **Index `preload` warning**: every index mount logged `Option preload is not implemented` when its
-  layout set no `preload`, because the option had no default. It now defaults to `nil`, and the
-  resource's `preload` applies.
-- **New emptied the index list**: opening New from a generated index emptied the list behind the
-  form, and it stayed empty after saving until the page was reloaded. The `new` segment of the
-  `:new` route is now dropped from the index path, so the stream container keeps its id.
-- **Info flash with the daisyUI bridge**: `auix-bridge-daisyui.css` mapped the info text and the
-  info background to the same `--color-info`, so the info flash had no readable text. The info text
-  now uses `--color-info-content`. A host that already copied the bridge re-runs
-  `mix auix.gen.stylesheet --force` or edits its copy.
-- **Unknown layout option**: `Aurora.Uix.Layout.Options.get/2` answered `{:ok, option}` for an option
-  no option set knows, so the option's own name was stored as its value. It now logs a warning and
-  answers `{:not_found, option}`, and the option is stored as `nil`.
-- **Download button without a `download` callback**: an upload with `downloadable?` set and no
-  `download` callback showed a Download button that did nothing, and a `downloadable?` callback was
-  invoked. The button now needs `download`; without it `downloadable?` is not read.
-- **`get_streams` and `row_id` index options**: a function set for either option was called with the
-  assigns when the option was read, so the index used its result instead of the function. The given
-  function now replaces the default one.
-- **A template of the application**: `config :aurora_uix, :template` naming a module of the host
-  application stopped the library from compiling, because the template was read before the host's
-  modules existed. Such a template can now be configured; the library's built-in renderers keep the
-  Basic core components.
-- **Theme of embedded components**: only the generated index LiveView set `data-theme-name` on
-  `<html>`, so a page that only embeds the index, form or show components got no theme colors. Every
-  component now renders the `AuixThemeName` hook, which reads the theme name from its element.
-  The generated index also loses the empty space it had above its title on wide screens.
-- **`data-theme="light"` under an OS dark preference**: the built-in themes applied their dark colors
-  in `@media (prefers-color-scheme: dark)` whatever `data-theme` said, so an explicit light choice
-  stayed dark. The media query now skips `[data-theme="light"]`.
-- **Ash read actions named in `backend_opts`**: an action named with `ash_read_action` was copied to
-  the index, and the two list options could be combined. A named read action is now always the
-  one used. `ash_read_action` takes an action without pagination and lists the index on one page;
-  `ash_read_action_paginated` takes a paginated one. Compilation fails when both are given or when an
-  action does not match its option. Without a name, the index prefers a paginated read action and
-  falls back to one without pagination instead of failing compilation.
-  **Upgrade:** a resource that names a paginated action (such as the default `:read`) with
-  `ash_read_action` must name it with `ash_read_action_paginated`, and one that set both options keeps
-  one.
-- **Misspelled Ash action in `backend_opts`**: an action named in `backend_opts` (`ash_update_action`,
-  `ash_create_action`, `ash_read_action`, ...) that the resource does not define was ignored and the
-  primary action was used instead. Compilation now fails with a `DslError` naming the missing action.
-  Without a name, the primary action of the type is now picked, or else the first one; an action
-  called like its type (`:read`, `:create`, ...) no longer comes before the primary one.
-- **`query_opts` of a one-to-many field**: the `order_by` and `where` in the `query_opts` of a
-  one-to-many field in the resource metadata were ignored, and the list showed every related record.
-  They now order and filter the list, and the `order_by` and `where` of the layout field take
-  precedence over them.
-- **`expanded` on a layout field**: `edit_layout` and `show_layout` accepted `expanded:` on an
-  `embeds_many` field, but the initial state was read only from the resource field, so the collection
-  stayed collapsed. The layout value now applies, a boolean or a function of the assigns, and takes
-  precedence over the resource one.
-- **Filters-panel actions**: `add_filters_action`, `insert_filters_action`, `replace_filters_action`
-  and `remove_filters_action` accepted actions into `:index_filters_actions`, but no renderer read the
-  group, so the actions never appeared. They now render in the filter panel of the index, on both the
-  table and the card view (Custom Actions guide).
-- **Adding aurora_uix to a new Phoenix app**: `phoenix_live_dashboard ~> 0.9` was a dependency in every
-  environment, so `mix deps.get` failed in an app generated by `phx.new` 1.8.8, which asks for `~> 0.8.3`.
-  The library uses LiveDashboard only in its own dev and test routers, so the dependency is now
-  `only: [:dev, :test]` and a host keeps its own requirement. The dev router mounts LiveDashboard only
-  when it is loaded, so a path or git dependency on aurora_uix still compiles.
-- **`auix-stylesheet.css` with Tailwind v4**: `mix auix.gen.stylesheet` wrote the shim's two imports
-  without `./`, so Tailwind v4 resolved them as packages and failed with `Can't resolve
-  'auix-variables.css'`. The shim now imports `./auix-variables.css` and `./auix-rules.css`, and the
-  import examples in the task docs and the styling guides use `./` too. The Styling guide now says
-  which files the shim leaves out, and has a Tailwind v3 workaround; Getting Started notes that
-  Tailwind and daisyUI are optional.
-- **`mix auix.gen.icons` without Heroicons**: in a host application without the `heroicons` dependency,
-  the task crashed with a bare "could not list directory" error. It now stops with a message giving the
-  dependency to add, finds the dependency under the project's deps path instead of a fixed `deps/`, and
-  creates `assets/css` when it is missing.
-- **`mix auix.gen.stylesheet` with a host theme**: with `theme_name` set to a theme defined in the
-  host application, the task crashed with `function nil.rules/0 is undefined`, even after `mix
-  compile`, because Mix ran it with only the dependencies on the code path. The task now runs
-  `app.config` first, so the host's themes are found without `mix do app.config + auix.gen.stylesheet`.
-- **Registering a custom backend**: `Aurora.Uix.Integration.Crud` and
-  `Aurora.Uix.Integration.ContextParserDefaults` both read `:crud_integration_modules`, so setting it
-  sent the CRUD modules to the parser, and registering only a new backend dropped `:ash` and `:ctx`.
-  The parser-defaults modules now have their own key, `:parser_defaults_integration_modules`, and the
-  modules configured under `:crud_integration_modules`, `:parser_defaults_integration_modules` and
-  `:fields_parser_integration_modules` are added to the built-in ones (Advanced Usage guide, "Register
-  Your Backend").
-- **Missing record on show and edit**: opening the show, edit or show-edit view of an id that matches
-  no record crashed the LiveView, on both backends. It now returns to the index with an "Item not
-  found" error flash.
-- **Embeds-many add entry**: an add-entry event that arrived before the new entry was validated
-  crashed the LiveView. It is now ignored.
-- **Ash embeds-many entry removal**: removing an entry from an embeds-many field on an Ash form renamed
-  the form after the field (`contacts[contacts][0][...]` instead of `product[contacts][0][...]`), so the
-  remaining entries were dropped on save. The form keeps its name.
-- **Removing a saved Ash embeds-many entry**: on an Ash form, removing an entry loaded from the database
-  kept the wrong one, in the form and once saved: removing the first of two saved entries left the first
-  and dropped the second. The entry removed is the one that goes.
-- **Index many-to-one `option_label`**: an index column of a many-to-one field with an `option_label` showed
-  the listed row's own value, or called a label function with the row. It now applies `option_label` to the
-  related record, as the form and show selects do.
-- **A failed DSL compile breaking the next one**: a DSL error inside a nested entry (a `field` in
-  `auix_resource_metadata`, a layout in `auix_create_ui`) left Spark's builder state in the compiling
-  process, so the next module using `Aurora.Uix` compiled there (in IEx, or in a test that compiles several
-  modules) failed with "Somehow got a nested entity without a `recursive_as` or `nested_key`". Every module
-  now starts from a clean state.
-- **Single-select index cells**: an index cell of a single select, a declared `data.select` or an enum field
-  (`Ecto.Enum`, an Ash `one_of` atom or `Ash.Type.Enum`), showed the stored value instead of the option label
-  that the show view, the form and a multi-select cell show. It now shows the label, and a stored value no
-  longer among the options falls back to the raw value.
-- **Ash empty embeds-one**: an Ash form rendered no inputs for an embeds-one field with no value, on a new
-  form and on the edit form of a record without one, so it could not be filled. It now renders its blank
-  inputs, as an Ecto form does. The form now submits them, so the embedded resource's `create` action and
-  validations run on save: a required field left blank is rejected with its errors, and a record whose
-  embed is `nil` (a test fixture, for one) no longer saves unchanged. See
-  [What's New in 0.2.1](guides/whats_new/0.2.1.md#upgrading-from-0-2-0).
-- **Ash pagination order**: on Ash, clicking a page in the page bar of an index with an `order_by` listed rows
-  of other pages, and the record navigator opened the wrong record when it crossed a page boundary. A page
-  change now keeps the index's query options, as on Ecto.
-- **Ash form field errors**: an Ash form showed no error under a field, on change or after a failed save,
-  only the error flash. It now shows each field's error on both, as an Ecto form does.
-- **Guide overview demo**: the product transactions index of the demo views ordered its rows by `reference`,
-  a column that table does not have, and raised when the page loaded. It orders them by `inserted_at`.
-- **Configured modules not loaded yet**: a renderers registrar (`config :aurora_uix, :renderers`) or a
-  components override module that was compiled but not yet loaded, typical in development and in tests on an
-  existing build, was ignored, so its renderers or components did not apply. Both are now loaded before use.
-- **Ash field order**: an Ash resource listed its fields in an arbitrary order, relationships first. The
-  index, form and show layouts now follow the declaration order: attributes, calculations, aggregates, then
-  relationships, as on Ecto.
-- **Nested validation errors on Ecto**: saving a form with an error on a nested record (one-to-one,
-  embeds-one, embeds-many) or several errors on one field crashed the LiveView. The flash now lists every
-  error, nested ones as `parent.field: message`.
+**Malformed input and crashes**
+
+- **Malformed client input**: a malformed or out-of-range page, filter, tab, upload, record id, routing-stack entry, route path or event value no longer stops the LiveView.
+- **Unhandled events**: an event a view or component does not handle changes nothing; the form, show and index components used to raise.
+- **Values a column cannot hold**: a filter or `where` value that does not fit matches no record and logs a warning; filter text with a NUL or invalid UTF-8 is ignored.
+- **Dates and numbers**: a date with a signed year or year 0000, and a number of more than 300 digits in a row, are not taken by a filter or a form.
+- **Routing paths**: a path with an empty segment or an id reading as `show` or `edit` resolves to the index, and a patch to a path another view serves navigates.
+- **Row and child links**: an id holding `#`, `?`, `/` or `&` opens its own record.
+- **Missing record**: opening show or edit for an id that matches no record crashed; it returns to the index with "Item not found".
+- **Nested validation errors on Ecto**: an error on a nested record or several on one field crashed the LiveView; the flash lists them all.
+- **Embeds-many entries**: adding an entry before it is validated, and removing the last entry, no longer stop the LiveView.
+- **A failed DSL compile breaking the next one**: every module now compiles from a clean Spark state.
+- **`:color` and `:url` renderers**: a stored text could add CSS to the page and a `javascript:` link stopped the show view; both now show as text.
+
+**Forms, saving and uploads**
+
+- **Flash after a save**: the message is rendered as written, and a new record says "<Name> created successfully".
+- **Delete through a bang context function**: a context with only `delete_<module>!/1` had every delete reported as failed.
+- **Download button without a `download` callback**: the button needs `download`; without it `downloadable?` is not read.
+- **Embeds and one-to-one forms**: an embed submitted with no value is left as it is, and validation takes the primary key from the record.
+- **Validation of unplaced fields**: an association or embed the layout does not place is dropped while validating, as on a save.
+- **Toggle-all**: it lists candidates only for a many-to-many or multiple select and does not restart while it runs.
+- **Unknown layout option**: `Aurora.Uix.Layout.Options.get/2` now logs a warning and answers `{:not_found, option}`.
+
+**Index, show and navigation**
+
+- **Association and embed index columns (breaking)**: naming one in `index_columns` showed no column; it now fails compilation.
+- **Clear filters**: a text column returns to `contains`, not `equals`.
+- **New emptied the index list**: the list behind the form stayed empty after saving.
+- **Open show after a change**: it closes with "Item not found" when an update moves the record out of the `where`, and with "Item deleted successfully" when it is deleted.
+- **Record navigator**: the arrows ask before dropping unsaved changes, and the counter is hidden for a record off the loaded page.
+- **Show labels**: `:toggle_switch`, `:color` and `:badge` fields draw their label in the show view.
+- **Index cells**: a many-to-one applies `option_label` to the related record, and a single select shows its option label.
+- **Filters-panel actions**: actions added to `:index_filters_actions` render in the filter panel.
+- **`get_streams` and `row_id`**: a function set for either option replaces the default one.
+- **Index `preload` warning**: an index with no `preload` logged `Option preload is not implemented` on every mount.
+- **A new record with children**: it opens its own edit path once created.
+- **Infinite scroll and paging**: the page size comes from the layout, and an empty read is not repeated.
+
+**Associations and embeds**
+
+- **`query_opts` of a one-to-many field**: its `order_by` and `where` order and filter the list.
+- **`expanded` on a layout field**: the layout value sets the initial state of an `embeds_many` field.
+- **Two `embeds_many` fields in one form (breaking)**: a form with entries in both did not open; the remove button id is `auix-remove-button-<form field id>-<index>`.
+- **Ash embeds-one (breaking)**: an empty embeds-one rendered no inputs; it now renders them, and the embedded resource's `create` action and validations run on save.
+- **Ash embeds-many removal**: removing an entry renamed the form, lost the entries left and, for a saved entry, removed the wrong one.
+- **Ash embedded entries with a primary key**: entries are paired by primary key, not position.
+
+**Ash backend**
+
+- **Ash read actions in `backend_opts` (breaking)**: `ash_read_action` takes an action without pagination and `ash_read_action_paginated` one with it; a mismatch or both fail compilation.
+- **Misspelled Ash action in `backend_opts` (breaking)**: an action the resource lacks is no longer ignored; compilation fails, and the primary action is picked before one named like its type.
+- **Ash pagination order**: a page change keeps the index's query options.
+- **Ash form field errors**: each field shows its error on change and after a failed save.
+- **Ash field order**: attributes, calculations, aggregates, then relationships.
+
+**Themes and rendering**
+
+- **daisyUI bridge**: primary buttons, the current page and embedded counts are readable in dark mode, and the info flash has readable text.
+- **Theme of embedded components**: a page that only embeds components got no theme colors.
+- **`data-theme="light"` under an OS dark preference**: an explicit light choice stayed dark.
+
+**Setup and tooling**
+
+- **New Phoenix app**: `phoenix_live_dashboard` is a dev and test dependency, so `mix deps.get` works after `phx.new` 1.8.8.
+- **Tailwind v4**: the generated `auix-stylesheet.css` imports with `./`.
+- **`mix auix.gen.icons` without Heroicons**: it stops with the dependency to add.
+- **`mix auix.gen.stylesheet` with a host theme**: it found no host theme and crashed.
+- **Host template**: `config :aurora_uix, :template` naming a host module stopped the library from compiling.
+- **Configured modules not loaded yet**: a renderers registrar or components override that was not loaded was ignored.
+- **Custom backend registration**: the parser defaults have their own key, `:parser_defaults_integration_modules`.
+- **Guide overview demo**: the product transactions index ordered by a column it lacks.
 
 ### Documentation
 
-- New [Reusable Components](guides/core/components.md) and [What's New in 0.2.1](guides/whats_new/0.2.1.md)
-  guides.
+- New [Reusable Components](guides/core/components.md) and [What's New in 0.2.1](guides/whats_new/0.2.1.md) guides.
 - **Theme Gallery** guide: the product list and edit form in each built-in theme.
 - **Handlers and Events** and **Live Updates** guides, split from LiveView Integration.
-- **Organizing Modules** guide: separating resource metadata, reusable layouts and reusing generated
-  modules.
+- **Reusing Resource Metadata and Layouts** guide: separating resource metadata, reusable layouts and reusing generated modules.
 - **Ash Authorization** and **Custom Backends** guides, split from Ash Integration and Advanced Usage.
+- **Resource Metadata** guide reorganized: a backend-agnostic part and one section per backend.
 - Guides, README and module documentation brought up to date with the codebase.
 
 ### Build
 
 - Claude Code cloud sessions restore a cached build at start. Dialyzer PLTs live in `priv/plts`.
-
-## [0.2.0] - 2026-10-21
-
-**Spark DSLs**
-
-This release moves the resource metadata, layout, theme and layout option DSLs to Spark. Options are
-validated at compile time, and layouts can be reused across modules with `auix_create_ui include:`.
-This release is breaking: see the What's New guide for the upgrade checklist.
-
-### Changed
-
-- **Updated Dependencies**
-  - ash: 3.34.6 -> 3.36.1
-  - ash_postgres: 2.14.5 -> 2.15.1
-  - bandit: 1.12.5 -> 1.13.1
-  - esbuild: 0.10.0 -> 0.10.1
-  - phoenix: 1.8.15 -> 1.8.16
-  - phoenix_live_view: 1.2.12 -> 1.2.13
-- Resource metadata (`Aurora.Uix.Resource`, `Aurora.Uix.Field`) uses typed structures in preparation for
-  the Spark DSL.
-- Resource metadata DSL moved to Spark.
-- Layouts (`Aurora.Uix.Layout.Node`) use typed structures in preparation for the Spark DSL.
-- Layout DSL (`auix_create_ui` and its layouts) moved to Spark.
-- Reusable layouts: `auix_create_ui include:` uses the layouts of other modules.
-- Themes list their rules as typed structures (`rules/0`) in preparation for the Spark DSL.
-- Theme DSL (`rule` and `include`) moved to Spark.
-- Layout option sets list their options as typed structures (`options/0`) in preparation for the Spark DSL.
-- Layout option sets (`option`) moved to Spark; layout option values are type-checked.
-
-### Documentation
-
-- `auix.load_items_options`: the keys the index handler reads, when it rebuilds them and how a handler scopes the list at runtime
-  (LiveView guide, "Scoping the Index Query at Runtime").
-- `remove_selected_action` and `@auix._myself`, plus which `auix` assigns and markup a host may rely on
-  (`fields_to_reject` is supported; the filter and query assigns are internal).
-
-### Fixed
-
-- **`preload` on a resource and on `index_columns`**: 0.1.7 accepted both, undocumented, and loaded the
-  listed associations in the index list. The Spark DSL rejected them. They are declared again: `preload`
-  (and the resource-level `where`, which 0.1.7 also honoured) in `auix_resource_metadata`, and `preload` as an
-  index layout option. `:paginate` is no longer in the index handler's query options, since it never had an effect.
-
-- **Formatter exports**: `.formatter.exs` exported only `auix_resource_metadata`, `field`, `fields` and `upload`, so
-  `mix format` wrapped every other call of the Spark DSLs (`schema`, `label`, `backend_opts`, `rule`, `inline`, ...) in
-  parentheses. It now exports all of them; add `:aurora_uix` to `import_deps` of the host's `.formatter.exs`.
-
-- **Declaring a generated field**: `data: %{generated: true}` was rejected and nothing replaced it, so a calculation or
-  aggregate the parser did not detect was never loaded with the entity. The new `generated?` field option declares it.
-
-### Documentation
-
-- Migration prompt in the 0.2.0 What's New guide: step-by-step rules a coding assistant follows to migrate from 0.1.7.
 
 ## [0.1.7] - 2026-10-12
 

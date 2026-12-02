@@ -93,7 +93,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexComponentImpl do
 
       @doc false
       @impl LiveComponent
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false
@@ -180,12 +180,32 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexComponentImpl do
   - `socket` (Socket.t()) - The component socket.
 
   ## Returns
-  `{:noreply, Socket.t()}` - Updated socket after event handling. Raises for an event it does not
-  handle.
+  `{:noreply, Socket.t()}` - Updated socket after event handling. An event it does not handle, or
+  one whose parameters do not match, changes nothing.
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+  @spec auix_handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+
+  # The rows of a one-to-many list are rendered here, but the list state lives in the form: its
+  # delete goes to the LiveView, and no list event applies.
+  def auix_handle_event(_event, _params, %{assigns: %{one_to_many: _one_to_many}} = socket),
+    do: {:noreply, socket}
+
   def auix_handle_event(event, params, socket) when event in @list_events,
     do: IndexList.handle_event(event, params, socket)
+
+  # A row's id comes from the client, so it is reported only for a record the list can reach.
+  def auix_handle_event("auix_open", %{"action" => action, "id" => id} = params, socket)
+      when action in ["show", "edit"] do
+    get_opts = backend_socket_opts(socket, socket.assigns.auix.get_function)
+
+    case IndexList.get_reachable(socket, id, get_opts) do
+      nil -> {:noreply, socket}
+      _record -> {:noreply, report_open(socket, params)}
+    end
+  end
 
   def auix_handle_event("auix_open", params, socket), do: {:noreply, report_open(socket, params)}
 
@@ -196,8 +216,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexComponentImpl do
     end
   end
 
-  def auix_handle_event("pagination_to_page", %{"page" => page}, socket),
-    do: {:noreply, to_page(socket, String.to_integer(page))}
+  def auix_handle_event("pagination_to_page", %{"page" => page}, socket) do
+    case IndexList.page_number(page) do
+      nil -> {:noreply, socket}
+      page -> {:noreply, to_page(socket, page)}
+    end
+  end
 
   def auix_handle_event("pagination_previous", params, %{assigns: %{auix: auix}} = socket) do
     if auix.layout_options.pagination_disabled? or Map.get(params, "pagination_disabled?") do
@@ -217,9 +241,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexComponentImpl do
     end
   end
 
-  def auix_handle_event(event, params, _socket) do
-    raise "Event not handled. event: #{inspect(event)}. params: #{inspect(params)}"
-  end
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @doc """
   Handles the results of the selection async tasks. A bulk delete reports `{:deleted, ids}`.

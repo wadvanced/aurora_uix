@@ -103,7 +103,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.Index do
       |> Map.put(:title, if(Map.get(assigns, :contents, []) == [], do: dt("Show")))
 
     ~H"""
-      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{row_info_id(@auix)}/show"} name={"auix-show-#{@auix.module}"} title={@title} aria-label={@title}>
+      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{BasicHelpers.path_segment(row_info_id(@auix))}/show"} name={"auix-show-#{@auix.module}"} title={@title} aria-label={@title}>
         <%= if Map.get(assigns, :contents) == [] do %>
           <.action_icon icon={@icon} class="auix-icon-size-5 auix-icon-info" />
         <% else %>
@@ -151,7 +151,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.Index do
       |> Map.put(:title, if(Map.get(assigns, :contents, []) == [], do: dt("Edit")))
 
     ~H"""
-      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{row_info_id(@auix)}/edit"} name={"auix-edit-#{@auix.module}"} title={@title} aria-label={@title}>
+      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{BasicHelpers.path_segment(row_info_id(@auix))}/edit"} name={"auix-edit-#{@auix.module}"} title={@title} aria-label={@title}>
         <%= if Map.get(assigns, :contents) == [] do %>
           <.action_icon icon={@icon} class="auix-icon-size-5 auix-icon-safe" />
         <% else %>

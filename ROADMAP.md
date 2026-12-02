@@ -7,7 +7,7 @@ real-world use cases.
 ## Current Status: v0.2.1
 
 
-Aurora UIX v0.2.1 lets the index, form and show UIs be embedded as components in any LiveView, adds action icons and a card layout for the index list, refreshes the look of every theme and fixes a set of form, index and Ash backend bugs. It has three compile-time breaking changes; see the What's New guide.
+Aurora UIX v0.2.1 lets the index, form and show UIs be embedded as components in any LiveView, adds action icons and a card layout for the index list, refreshes the look of every theme and fixes a set of form, index and Ash backend bugs. It has twelve breaking changes, six of which stop compilation; see the What's New guide.
 
 **Recent Changes (v0.2.1)**:
 - `IndexComponent`, `FormComponent` and `ShowComponent` for reusable components
@@ -16,6 +16,8 @@ Aurora UIX v0.2.1 lets the index, form and show UIs be embedded as components in
 - Theme-driven menus and classes for the sort control and index cards
 - Refreshed look in every theme and the Blue Graphite theme
 - `resource:` on embedded fields and associations
+- Spark DSL for resource metadata, layouts, themes and layout options, validated at compile time
+- Reusable layouts shared between modules (`auix_create_ui include:`)
 - Fixes for Ash forms (field errors, embeds), Ash pagination and field order, and nested Ecto errors
 
 ---
@@ -149,11 +151,7 @@ These have no milestone yet. They are scheduled when there is demand and a clear
 
 ## Release History
 
-**Previous Release (v0.2.0)**:
-- Resource metadata, layout, theme and layout option DSLs moved to Spark
-- Reusable layouts (`auix_create_ui include:`)
-
-**Earlier Release (v0.1.7)**:
+**Previous Release (v0.1.7)**:
 - Card view sort control and `sort_disabled?` index option
 - Attribute-based id selectors for ids starting with a digit
 

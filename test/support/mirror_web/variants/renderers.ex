@@ -7,8 +7,9 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Renderers do
 
   - `reference` has a generic renderer; `name` has an index, an edit and a show renderer
   - The `description` column has an index renderer threaded through `index_columns`
-  - `quantity_initial` is read-only through an inline field option
-  - `labels` is declared `:unimplemented`; `deleted` keeps the default checkbox renderer
+  - `quantity_initial` is read-only and `cost` omitted through inline field options
+  - `labels` is declared `:unimplemented`, with a renderer the layouts share that leaves every
+    layout to the default renderer; `deleted` keeps the default checkbox renderer
 
   ## Key Constraints
 
@@ -45,7 +46,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Renderers do
         )
 
         field(:deleted, renderer: :default_checkbox)
-        field(:labels, html_type: :unimplemented)
+        field(:labels, html_type: :unimplemented, renderer: &Renderers.shared_default/1)
       end
 
       auix_create_ui do
@@ -59,7 +60,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Renderers do
 
         edit_layout :product do
           inline([:reference, :name, {:quantity_initial, [readonly: true]}])
-          stacked([:inactive, :deleted, :labels])
+          stacked([:inactive, :deleted, :labels, {:cost, [omitted: true]}])
         end
 
         show_layout :product do
@@ -68,6 +69,10 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Renderers do
       end
     end
   end
+
+  @doc false
+  @spec shared_default(map()) :: Phoenix.LiveView.Rendered.t()
+  def shared_default(assigns), do: Aurora.Uix.Renderers.default(assigns)
 
   @doc false
   @spec renderer(map()) :: Phoenix.LiveView.Rendered.t()

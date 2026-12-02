@@ -198,6 +198,13 @@ defmodule Aurora.UixWeb.Test.ShowScenariosTest do
       assert_field_is_visible_in_section(view, :product, [:list_price, :rrp], :tab_index_1)
       refute_field_is_visible_in_section(view, :product, [:width, :height, :length], :tab_index_2)
 
+      # A malformed tab from the client switches nothing, instead of crashing the view.
+      view
+      |> element(".auix-sections-tab-container button[data-button-tab-index='2']")
+      |> render_click(%{"tab-id" => "not json"})
+
+      assert_section_button_is_active(view, "prices", :tab_index_1)
+
       click_section_button(view, "dimensions", :tab_index_2)
 
       assert_section_button_is_active(view, "dimensions", :tab_index_2)

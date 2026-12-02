@@ -75,7 +75,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.ShowComponent do
       put_action(assigns, :default_edit, dt(assigns.auix.layout_options.edit_action_label))
 
     ~H"""
-      <.auix_link patch={"/#{@auix.uri_path}/#{BasicHelpers.primary_key_value(@auix.entity, @auix.primary_key)}/show-edit"} name={"auix-edit-#{@auix.module}"} title={@title} aria-label={@title}>
+      <.auix_link patch={"/#{@auix.uri_path}/#{BasicHelpers.path_segment(BasicHelpers.primary_key_value(@auix.entity, @auix.primary_key))}/show-edit"} name={"auix-edit-#{@auix.module}"} title={@title} aria-label={@title}>
         <.button><.action_content icon={@icon} label={@label} /></.button>
       </.auix_link>
     """

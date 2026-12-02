@@ -59,6 +59,39 @@ defmodule Aurora.Uix.Renderers do
     do: slot(field, layout_type) || table_pick(field, tables) || default_fn()
 
   @doc """
+  Tells what picks the renderer of `field` in a form, so a save knows who writes the field's
+  inputs.
+
+  The slots and tables are read in the order `resolve/3` reads them, and the first one that
+  resolves decides.
+
+  ## Parameters
+  - `field` (map()) - The field.
+  - `tables` ([map()]) - The form's `html_type => renderer` tables, as for `resolve/3`: the form
+    layout's own table first.
+
+  ## Returns
+  - `:form` - A renderer of the host's own declared for the form: the field's `edit_renderer`, or
+    an entry of the form layout's own table.
+  - `:shared` - A renderer of the host's own that other layouts share: the field's `renderer`, or
+    an entry of another table or of the application config.
+  - `:default` - The default renderer, or a renderer of the library's catalog, which renders the
+    default inputs.
+  """
+  @spec form_source(map(), [map()]) :: :form | :shared | :default
+  def form_source(field, tables) do
+    [{field.edit_renderer, :form}, {field.renderer, :shared}]
+    |> Enum.concat(table_candidates(field, tables))
+    |> Enum.find_value(:default, fn {value, source} ->
+      case origin(value) do
+        :host -> source
+        :library -> :default
+        nil -> nil
+      end
+    end)
+  end
+
+  @doc """
   Renders `assigns` with the default renderer. Used by predefined renderers to delegate
   a layout type they do not specialise.
   """
@@ -93,6 +126,37 @@ defmodule Aurora.Uix.Renderers do
   defp pick(fun) when is_function(fun, 1), do: fun
   defp pick(name) when is_atom(name) and not is_nil(name), do: Map.get(all(), name)
   defp pick(_other), do: nil
+
+  # Who wrote the renderer a slot or table value names: the host, the library's catalog, or
+  # nobody when the value resolves to no renderer.
+  @spec origin(term()) :: :host | :library | nil
+  defp origin(fun) when is_function(fun, 1),
+    do: if(fun in Map.values(BuiltIn.renderers()), do: :library, else: :host)
+
+  defp origin(name) when is_atom(name) and not is_nil(name) do
+    cond do
+      is_map_key(host_renderers(), name) -> :host
+      is_map_key(BuiltIn.renderers(), name) -> :library
+      true -> nil
+    end
+  end
+
+  defp origin(_other), do: nil
+
+  @spec table_candidates(map(), [map()]) :: [{term(), :form | :shared}]
+  defp table_candidates(field, tables) do
+    if table_applies?(field) do
+      {layout_tables, shared_tables} = Enum.split(tables, 1)
+
+      Enum.concat([
+        Enum.map(layout_tables, &{Map.get(&1, field.html_type), :form}),
+        Enum.map(shared_tables, &{Map.get(&1, field.html_type), :shared}),
+        [{Map.get(app_table(), field.html_type), :shared}]
+      ])
+    else
+      []
+    end
+  end
 
   @spec slot(map(), Aurora.Uix.Renderer.layout_type()) :: render_fun() | nil
   defp slot(field, :index), do: pick(field.index_renderer)

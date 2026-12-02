@@ -390,7 +390,7 @@ defmodule Aurora.Uix.Templates.Basic.CoreComponents do
   def input(%{type: "checkbox", host_components: nil} = assigns) do
     assigns =
       assign_new(assigns, :checked, fn ->
-        Form.normalize_value("checkbox", assigns[:value])
+        Form.normalize_value("checkbox", single_value(assigns[:value]))
       end)
 
     ~H"""
@@ -427,7 +427,7 @@ defmodule Aurora.Uix.Templates.Basic.CoreComponents do
         {@rest}
       >
         <option class={@option_class} :if={@prompt} value="">{@prompt}</option>
-        {Phoenix.HTML.Form.options_for_select(@options, @value)}
+        {Phoenix.HTML.Form.options_for_select(@options, selected_values(@value))}
       </select>
       <.error :for={msg <- @errors}>{msg}</.error>
     </fieldset>
@@ -449,7 +449,7 @@ defmodule Aurora.Uix.Templates.Basic.CoreComponents do
             @input_class
           ]}
           {@rest}
-        ><%= Phoenix.HTML.Form.normalize_value("textarea", @value) %></textarea>
+        ><%= Phoenix.HTML.Form.normalize_value("textarea", single_value(@value)) %></textarea>
         <button
           :if={@copyable}
           type="button"
@@ -480,7 +480,7 @@ defmodule Aurora.Uix.Templates.Basic.CoreComponents do
           type={@type}
           name={@name}
           id={@id}
-          value={Phoenix.HTML.Form.normalize_value(@type, @value)}
+          value={input_value(@type, single_value(@value))}
           class={[(if @errors == [], do: "auix-input", else: "auix-input--errors"), @input_class]}
           {@rest}
         />
@@ -503,6 +503,36 @@ defmodule Aurora.Uix.Templates.Basic.CoreComponents do
   end
 
   resolve_component_for(:input)
+
+  # A form holds whatever the client submitted for a field. A value an input cannot show, a map or
+  # a list that is not text, renders as no value.
+  @spec single_value(term()) :: term()
+  defp single_value(value) when is_non_struct_map(value), do: nil
+
+  defp single_value(values) when is_list(values),
+    do: if(Enum.all?(values, &is_binary/1), do: values)
+
+  defp single_value(value), do: value
+
+  # A date-time input takes `YYYY-MM-DDTHH:MM`. A stored value outside the years 0000..9999 has no
+  # such form: it is shown as its own text, so the record still opens.
+  @spec input_value(binary(), term()) :: term()
+  defp input_value("datetime-local", %{year: year} = value) when year < 0 or year > 9999,
+    do: to_string(value)
+
+  defp input_value("datetime-local", value) when is_binary(value) do
+    if value =~ ~r/\A\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/,
+      do: Form.normalize_value("datetime-local", value),
+      else: value
+  end
+
+  defp input_value(type, value), do: Form.normalize_value(type, value)
+
+  @spec selected_values(term()) :: term()
+  defp selected_values(values) when is_list(values),
+    do: Enum.reject(values, &(is_list(&1) or is_non_struct_map(&1)))
+
+  defp selected_values(value), do: single_value(value)
 
   @doc """
   Renders a label.

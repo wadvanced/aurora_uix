@@ -5,6 +5,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.HooksShow do
   ## Key Features
 
   - Declares the product edit layout with a show handler module and the product transactions
+  - Lists only the active products, which the show handler makes inactive
   - Generates the views its scenarios mount
 
   ## Key Constraints
@@ -28,7 +29,10 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.HooksShow do
       use Aurora.UixWeb.Test.Mirror, unquote(opts)
 
       mirror_resource(:product_transaction)
-      mirror_resource(:product)
+
+      mirror_resource :product do
+        active_products_list()
+      end
 
       auix_create_ui do
         edit_layout :product,

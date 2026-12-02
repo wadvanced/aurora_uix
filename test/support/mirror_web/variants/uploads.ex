@@ -33,6 +33,8 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Uploads do
       alias Aurora.UixWeb.Test.Mirror.Handlers
 
       mirror_resource :product do
+        field(:margin, html_type: :select, data: %{select: %{opts: [Half: "0.5"]}})
+
         field :image do
           upload(
             allow: [accept: ~w(.png .jpg), max_entries: 1],

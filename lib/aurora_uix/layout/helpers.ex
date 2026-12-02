@@ -45,6 +45,8 @@ defmodule Aurora.Uix.Layout.Helpers do
   def field_embedded_resource(parent_resource_name, %Embedded{field: field}),
     do: field_embedded_resource(parent_resource_name, field)
 
+  # Embedded resource name built from compile-time metadata, not request input.
+  # sobelow_skip ["DOS.StringToAtom"]
   def field_embedded_resource(parent_resource_name, field) do
     String.to_atom("#{parent_resource_name}__#{field}")
   end

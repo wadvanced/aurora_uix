@@ -265,10 +265,20 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.DefaultRenderer do
   # `:show` -- and normalises it to the list the read-only display expects.
   @spec read_only_items(map()) :: list()
   defp read_only_items(%{auix: %{layout_type: :form, form: form}, field: %{key: key}}),
-    do: form[key].value |> List.wrap() |> Enum.map(&to_string/1)
+    do: form[key].value |> List.wrap() |> Enum.map(&item_text/1)
 
   defp read_only_items(%{auix: %{entity: entity}, field: %{key: key}}),
-    do: entity |> Map.get(key) |> List.wrap() |> Enum.map(&to_string/1)
+    do: entity |> Map.get(key) |> List.wrap() |> Enum.map(&item_text/1)
+
+  # A form holds whatever the client submitted: an item that is not text is shown as written.
+  @spec item_text(term()) :: binary()
+  defp item_text(item) when is_binary(item) or is_number(item) or is_atom(item),
+    do: to_string(item)
+
+  defp item_text(item) when is_struct(item),
+    do: if(String.Chars.impl_for(item), do: to_string(item), else: inspect(item))
+
+  defp item_text(item), do: inspect(item)
 
   @spec maybe_set_one_to_many_relation_to_readonly(map(), nil | atom()) :: map()
   defp maybe_set_one_to_many_relation_to_readonly(
@@ -305,6 +315,6 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.DefaultRenderer do
   end
 
   defp field_id(form, field, primary_key, :form = layout_type) do
-    "#{field.html_id}--#{Form.input_id(form, field.key)}--#{form[primary_key].value}--#{layout_type}"
+    "#{field.html_id}--#{Form.input_id(form, field.key)}--#{item_text(form[primary_key].value)}--#{layout_type}"
   end
 end

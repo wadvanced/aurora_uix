@@ -255,6 +255,8 @@ defmodule Aurora.Uix.Layout.CreateUI do
   `module()` - e.g. `MyApp.Views.Product.IndexCompact`.
   """
   @spec module_name(module(), binary(), atom()) :: module()
+  # Generated module name assembled in the DSL macro at compile time.
+  # sobelow_skip ["DOS.ModuleConcat"]
   def module_name(caller, schema_hint, name),
     do: Module.concat([caller, schema_hint, name |> Atom.to_string() |> Macro.camelize()])
 
@@ -275,9 +277,13 @@ defmodule Aurora.Uix.Layout.CreateUI do
   `atom()` - `:<schema>_index` for a LiveView, `:<schema>_<kind>` for a component.
   """
   @spec default_name(binary(), kind()) :: atom()
+  # Default name derived from the schema hint at compile time.
+  # sobelow_skip ["DOS.StringToAtom"]
   def default_name(schema_hint, :index_live),
     do: String.to_atom("#{Macro.underscore(schema_hint)}_index")
 
+  # Default name derived from the schema hint at compile time.
+  # sobelow_skip ["DOS.StringToAtom"]
   def default_name(schema_hint, kind),
     do: String.to_atom("#{Macro.underscore(schema_hint)}_#{kind}")
 
@@ -1394,6 +1400,8 @@ defmodule Aurora.Uix.Layout.CreateUI do
   @spec check_web_module(list()) :: module() | nil
   defp check_web_module([]), do: nil
 
+  # Caller module introspection at compile time; no request input.
+  # sobelow_skip ["DOS.ModuleConcat"]
   defp check_web_module([_ | module_paths]) do
     module_paths
     |> Enum.reverse()

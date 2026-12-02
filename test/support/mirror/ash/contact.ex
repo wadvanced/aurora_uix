@@ -4,6 +4,7 @@ defmodule Aurora.Uix.Test.MirrorAsh.Contact do
   use Ash.Resource, data_layer: :embedded
 
   attributes do
+    uuid_primary_key :id
     attribute :email, :string, allow_nil?: false, public?: true
     attribute :name, :string, public?: true
   end

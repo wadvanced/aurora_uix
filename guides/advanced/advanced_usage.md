@@ -1,7 +1,7 @@
 # Advanced Usage
 
 This guide covers advanced topics for customizing and extending Aurora UIX. To share resource metadata
-and layouts between modules, see [Organizing Modules](../core/organizing_modules.md). To connect another
+and layouts between modules, see [Reusing Resource Metadata and Layouts](../core/organizing_modules.md). To connect another
 data source, see [Custom Backends](custom_backends.md).
 
 ## How Templates Work
@@ -177,4 +177,4 @@ The repository's tests show these conversions:
 - [Creating Custom Registered Themes](../customization/theming.md) — theme authoring
 - [Overriding Components](../customization/overriding_components.md) — runtime component replacement
 - [Resource Metadata](../core/resource_metadata.md) — field configuration the templates consume
-- [Organizing Modules](../core/organizing_modules.md) — separating metadata and reusing modules
+- [Reusing Resource Metadata and Layouts](../core/organizing_modules.md) — separating metadata and reusing modules

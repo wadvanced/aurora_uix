@@ -704,6 +704,8 @@ defmodule Aurora.Uix.Integration.Ash.FieldsParser do
 
   # Generates a unique resource identifier for embedded fields
   @spec field_embedded_resource(atom(), map() | atom()) :: atom()
+  # Resource name is built from compile-time metadata, not request input.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp field_embedded_resource(parent_resource_name, field) do
     String.to_atom("#{parent_resource_name}__#{field}")
   end
@@ -767,6 +769,8 @@ defmodule Aurora.Uix.Integration.Ash.FieldsParser do
   @spec remove_ecto_type(atom() | {atom(), module()}) :: atom()
   defp remove_ecto_type({:array, resource_schema}), do: remove_ecto_type(resource_schema)
 
+  # Rebuilds an Ash schema module name from compile-time introspection.
+  # sobelow_skip ["DOS.ModuleConcat"]
   defp remove_ecto_type(resource_schema) do
     # An Ash short name such as `:string` loads as an Erlang module but has no Elixir path to split.
     with {:module, _} <- Code.ensure_loaded(resource_schema),

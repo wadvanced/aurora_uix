@@ -1,7 +1,13 @@
-# Organizing Modules
+# Reusing Resource Metadata and Layouts
 
-One module can declare the resources and generate the UI. As an application grows, split it: share
-resource metadata and layouts between modules, and reuse the modules already generated.
+An Aurora UIX application has two parts that can live apart. The **resource metadata** describes
+what each schema offers: its fields and associations and how they may be rendered
+(`auix_resource_metadata`). The **UI** chooses what each view shows and generates the modules
+(`auix_create_ui`, with its layouts). In a small application one module declares both.
+
+As the application grows, separate them. Declare the resources once and generate several UIs from
+them, such as an admin and a customer view of the same schema; share a layout between modules; and
+reuse a module already generated instead of generating it again.
 
 | To... | Read |
 |---|---|
@@ -480,4 +486,4 @@ A generated module, such as `MyAppWeb.Admin.ProductViews.Product.Index`, tells i
 - [Reusable Components](components.md) — embed the generated views in your own LiveViews
 - [Resource Metadata](resource_metadata.md) — what a resource declares
 - [Layout System](layouts.md) — the layout DSL
-- [Getting Started](../introduction/getting_started.md#3-add-routes-to-router) — routes of the views
+- [Getting Started](../introduction/getting_started.md#add-routes-to-the-router) — routes of the views

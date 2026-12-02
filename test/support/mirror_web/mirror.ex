@@ -7,6 +7,7 @@ defmodule Aurora.UixWeb.Test.Mirror do
   - `use Aurora.UixWeb.Test.Mirror, backend: :ash | :ctx` prepares a views module for that backend
   - `mirror_resource/3` declares a resource over the mirrored fixture of the chosen backend, so
     one variant definition yields an Ash and an Ecto views module
+  - `active_products_list/0` gives the product a list narrower than its get
 
   ## Key Constraints
 
@@ -36,7 +37,12 @@ defmodule Aurora.UixWeb.Test.Mirror do
       use Aurora.Uix, unquote(uix_opts)
 
       import Aurora.UixWeb.Test.Mirror,
-        only: [mirror_resource: 1, mirror_resource: 2, mirror_resource: 3]
+        only: [
+          mirror_resource: 1,
+          mirror_resource: 2,
+          mirror_resource: 3,
+          active_products_list: 0
+        ]
     end
   end
 
@@ -68,6 +74,28 @@ defmodule Aurora.UixWeb.Test.Mirror do
         unquote(source_lines)
         unquote(block[:do])
       end
+    end
+  end
+
+  @doc """
+  Lists only the active products, inside a `mirror_resource :product` block: the list function of
+  the caller's backend leaves the inactive ones out, while its get function still reads them.
+
+  ## Returns
+  Macro.t() - The quoted `backend_opts` call.
+  """
+  @spec active_products_list() :: Macro.t()
+  defmacro active_products_list do
+    case Module.get_attribute(__CALLER__.module, :mirror_backend) do
+      :ash ->
+        quote(do: backend_opts(ash_read_action_paginated: :read_active))
+
+      :ctx ->
+        quote do
+          backend_opts(
+            list_function_paginated: &Aurora.Uix.Test.MirrorCtx.list_active_products_paginated/1
+          )
+        end
     end
   end
 

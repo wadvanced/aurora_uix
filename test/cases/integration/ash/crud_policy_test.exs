@@ -129,6 +129,12 @@ defmodule Aurora.Uix.Integration.Ash.CrudPolicyTest do
     assert Enum.any?(results.entries, &(&1.name == "visible"))
     assert AshCrud.list(list_spec(), []) == []
 
+    # Only a refused read, or a filter value that does not fit its attribute, reads as no records;
+    # a read that names an unknown field is a configuration bug and raises.
+    assert_raise Ash.Error.Invalid, fn ->
+      AshCrud.list(list_spec(), actor: @actor, where: [{:no_such_field, "x"}])
+    end
+
     assert {:ok, item} = AshCrud.create(create_spec(), %{name: "ok"}, actor: @actor)
     assert item.name == "ok"
 

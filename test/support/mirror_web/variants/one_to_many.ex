@@ -9,6 +9,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.OneToMany do
   - Declares the products list of a location with a `where` and an `order_by` in the resource
     metadata, and an `order_by` in the layout that takes precedence
   - Fixes the index columns of the related resources so both backends list them in one order
+  - Declares the product transactions resource with a `where`, which its one-to-many list follows
 
   ## Key Constraints
 
@@ -40,7 +41,10 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.OneToMany do
         )
       end
 
-      mirror_resource(:product_transaction)
+      mirror_resource :product_transaction do
+        where([{:quantity, :between, 0, 1_000_000}])
+      end
+
       mirror_resource(:product)
 
       auix_create_ui do

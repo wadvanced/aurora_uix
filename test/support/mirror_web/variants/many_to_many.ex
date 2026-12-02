@@ -7,6 +7,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.ManyToMany do
 
   - Declares the suppliers membership of a product labelled by the supplier name
   - Lists the membership in the product form and show layouts
+  - Declares the suppliers resource with a `where`, which the candidates of the membership follow
 
   ## Key Constraints
 
@@ -33,7 +34,9 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.ManyToMany do
         field(:suppliers, option_label: :name)
       end
 
-      mirror_resource(:supplier)
+      mirror_resource :supplier do
+        where([{:country, :between, "Country", "Countrz"}])
+      end
 
       auix_create_ui do
         edit_layout :product do

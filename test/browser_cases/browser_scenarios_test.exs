@@ -80,9 +80,11 @@ defmodule Aurora.UixWeb.Test.BrowserScenariosTest do
 
     session
     |> assert_has(entry_input(:email, 1))
-    |> click(Query.css("#auix-remove-button-0 button"))
+    |> click(Query.css("#auix-remove-button-product_contacts-0 button"))
     |> click(
-      Query.css("#auix-remove-button-0 .auix-confirm-button--actions button:first-of-type")
+      Query.css(
+        "#auix-remove-button-product_contacts-0 .auix-confirm-button--actions button:first-of-type"
+      )
     )
     |> assert_has(entry_input(:email, 1, count: 0))
     |> click_and_wait(@save_button, @gone_form)

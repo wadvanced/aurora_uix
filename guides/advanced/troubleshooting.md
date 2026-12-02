@@ -43,7 +43,7 @@ fails.
 
 **Symptoms:** The message after a save is a solid block with no readable text.
 
-**Cause:** Your `assets/css/auix-bridge-daisyui.css` was copied by Aurora UIX 0.2.0 or earlier, and
+**Cause:** Your `assets/css/auix-bridge-daisyui.css` was copied by an earlier Aurora UIX release, and
 gives the info message one colour for text and background. `mix auix.gen.stylesheet` keeps a bridge
 file you already have.
 
@@ -55,7 +55,7 @@ edited the file, `mix auix.gen.stylesheet --force` replaces it with the current 
 **Symptoms:** With the daisyUI bridge imported, primary buttons such as "Save" are light blocks
 with no readable text in dark mode.
 
-**Cause:** Your `assets/css/auix-bridge-daisyui.css` was copied by Aurora UIX 0.2.0 or earlier, and
+**Cause:** Your `assets/css/auix-bridge-daisyui.css` was copied by an earlier Aurora UIX release, and
 puts daisyUI's light text on the theme's light button. `mix auix.gen.stylesheet` keeps a bridge
 file you already have.
 
@@ -108,7 +108,7 @@ selects the view.
 
 1. Route only to the `Index` module, with the `auix_live_resources` helper or with one `live` route
    per action: see
-   [Add Routes to Router](../introduction/getting_started.md#3-add-routes-to-router). A route
+   [Add Routes to Router](../introduction/getting_started.md#add-routes-to-the-router). A route
    without an action, such as `live "/products", ProductViews.Product.Index`, raises a
    `FunctionClauseError`.
 2. Check the registered routes with `mix phx.routes`:
@@ -160,6 +160,21 @@ A resource declared as `:post__comment` is used without `resource:`.
   Give `context:` with its CRUD functions, or remove the declaration to use the resource the
   library creates.
 
+## List Shows No Rows, With a Warning in the Log
+
+**Symptoms:** An index, the options of a select or a one-to-many list is empty, and the log has a
+warning such as `a read returned no records because the value "2026-13-45" does not fit
+:inserted_at`.
+
+**Cause:** A `where` condition holds a value the backend cannot cast to its field: a malformed date,
+a mistyped uuid, text in a number field. The value comes from a `where` the layout or resource
+configures, `query_opts` included, or from the filter bar. The read returns no records instead of
+stopping the LiveView, since a filter-bar value is whatever the user typed.
+
+**Solution:** When the field and value are in a configured `where`, correct the value, or the code
+that computes it. When they come from the filter bar, the user typed a value the column cannot hold,
+and nothing needs fixing.
+
 ## Ash Policy-Protected Resource Shows No Rows
 
 **Symptoms:** The generated index for an Ash resource is empty, even though the
@@ -194,6 +209,112 @@ refusal into an empty result; writes cannot.
 the assign is on the socket before the view mounts. A user whose policies forbid deleting should not
 be offered the action; see
 [Custom Actions](../customization/custom_actions.md) to remove it.
+
+## A Record Opens as "Item not found"
+
+**Symptoms:** A link or a bookmark to a record's show, edit or show-edit page returns to the index
+with "Item not found", and a delete of that record does nothing. A LiveView test that opened such a
+page now gets `{:error, {:live_redirect, %{flash: %{"error" => "Item not found"}}}}`.
+
+**Cause:** The generated views reach only the records the index's `where` lists, and only the ones
+the get function returns: a record the `where`, the get function's own filter or an authorization
+policy leaves out is not found. The `where` used to filter the list alone.
+
+**Solution:** Point the link at an index whose `where` includes the record. When a form must offer
+records its resource's `where` leaves out, give that form a resource of its own without the `where`.
+See [Index Query Options](../core/resource_metadata.md#index-query-options). In a test, assert the
+redirect instead of the page.
+
+## A Control of Your Own Is Not Saved
+
+**Symptoms:** A second submit button, a hidden input, a confirmation checkbox or the input of a
+custom renderer, named under the form (`announcement[send_now]`), no longer reaches your changeset.
+The record saves without the value and the page shows no error. The log has a warning such as
+`dropped the submitted keys ["send_now"]`.
+
+**Cause:** A save keeps only the fields the form layout offers for editing, plus the keys that start
+with `_`.
+
+**Solution:** Name the control with a leading `_` (`announcement[_send_now]`) and read that key. For
+the inputs of a custom renderer, read them in `handle_event("save", params, socket)` of the form
+handler and call `super` afterwards. A field the changeset expects needs to be in the form layout.
+See [Upgrading from 0.1.x](../whats_new/0.2.1.md#upgrading-from-0-1-x).
+
+## A Delete Button Does Nothing
+
+**Symptoms:** A row or bulk delete button you added deletes nothing, after you removed the default
+delete action from the layout.
+
+**Cause:** Removing a default delete action also turns off its delete event. It used to hide only the
+button.
+
+**Solution:** Replace the default instead of removing it (`replace_row_action: {:default_row_delete,
+...}`), which keeps the library's delete, or delete in your own handler. See
+[Removed delete actions](../customization/custom_actions.md#removed-delete-actions).
+
+## Compilation Fails After Upgrading to 0.2.1
+
+**Symptoms:** A views module stops compiling after the update. The message names the line and what
+is wrong.
+
+**Causes and solutions:**
+
+- *Two resources on one schema in a views module:* their generated modules had the same name. Give
+  one resource `module_name:` on its layouts, `use:` and an `index_live` line (see
+  [Naming and reusing generated modules](../core/organizing_modules.md#naming-and-reusing-generated-modules)).
+- *An association or embed field in `index_columns`:* the table has no column for it. Remove the
+  name from the list and from the `card`.
+- *An Ash action named in `backend_opts` that the resource does not define:* a `DslError` names the
+  missing action. Name an existing one.
+- *`Set ash_read_action or ash_read_action_paginated, not both`:* keep one. A paginated action goes
+  in `ash_read_action_paginated`; `ash_read_action` takes one without pagination.
+- *`resource:` on a field:* see [Embedded and Associated Resources Metadata](#embedded-and-associated-resources-metadata).
+- *A custom fields parser:* it defines `embedded_schema?/1`.
+
+The complete list is in [Upgrading from 0.1.x](../whats_new/0.2.1.md#upgrading-from-0-1-x).
+
+## An Embedded Resource Has No `Index` Module
+
+**Symptoms:** A route or a reference to `<Module>.<EmbeddedSchema>.Index`, `.FormComponent` or
+`.ShowComponent` fails with "module not found".
+
+**Cause:** A resource on an embedded-only schema, such as an Ash resource with `data_layer:
+:embedded` or an Ecto `embedded_schema`, generates no modules, whatever its name.
+
+**Solution:** Remove the references and their routes. The embedded record renders inside its
+parent's form and show view.
+
+## An Ash Form With an Embed Fails on Save
+
+**Symptoms:** Saving an Ash form fails with the errors of an embedded resource, such as
+`first_name: must be present`, although the user never touched the embed.
+
+**Cause:** An embeds-one field with no value now renders its blank inputs and the form submits them,
+so the embedded resource's `create` action and validations run.
+
+**Solution:** Make a blank embed valid (drop `allow_nil? false`, or give the `validate` a `where:`
+condition), require the user to fill it, or leave the field out of the layout. See
+[Upgrading from 0.1.x](../whats_new/0.2.1.md#upgrading-from-0-1-x).
+
+## A Filter Has No Effect
+
+**Symptoms:** A control of your own sends filter events for a field and the list does not change.
+
+**Cause:** The index applies only the fields it offers as filters, with the conditions its filter bar
+lists. Any other field or condition is ignored.
+
+**Solution:** Make the field `filterable?` in the index, and use one of the conditions the filter bar
+offers.
+
+## A Test Selector for the Remove Button Finds Nothing
+
+**Symptoms:** A selector or a test on the remove button of an `embeds_many` entry
+(`auix-remove-button-0`) finds nothing.
+
+**Cause:** The id now includes the form field: `auix-remove-button-<form field id>-<index>`, for
+example `auix-remove-button-product_contacts-0`, so two lists in one form do not share ids.
+
+**Solution:** Use the new id.
 
 ## Still Stuck?
 

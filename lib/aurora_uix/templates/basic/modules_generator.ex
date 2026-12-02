@@ -125,6 +125,8 @@ defmodule Aurora.Uix.Templates.Basic.ModulesGenerator do
   ```
   """
   @spec module_name(map(), binary()) :: module()
+  # Generated module name assembled at compile time.
+  # sobelow_skip ["DOS.ModuleConcat"]
   def module_name(parsed_opts, suffix) do
     Module.concat(parsed_opts.modules.caller, "#{parsed_opts.module_name}#{suffix}")
   end

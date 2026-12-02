@@ -5,7 +5,11 @@ defmodule Aurora.UixWeb.Test.Mirror.Handlers.ShowHandlerHook do
   import Aurora.Uix.Templates.Basic.Helpers, only: [assign_auix: 3, auix_route_back: 1]
   import Phoenix.LiveView, only: [push_patch: 2, put_flash: 3]
 
+  import Ecto.Query, only: [where: 3]
+
+  alias Aurora.Uix.Repo
   alias Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl
+  alias Aurora.Uix.Test.MirrorCtx.Product
   alias Phoenix.LiveView.Socket
 
   @doc """
@@ -27,6 +31,13 @@ defmodule Aurora.UixWeb.Test.Mirror.Handlers.ShowHandlerHook do
   @impl ShowComponentImpl
   def auix_update(assigns, socket) do
     {:ok, socket} = super(assigns, socket)
+
+    # Opening the product takes it out of the active-only list, as marking a message read would.
+    id = socket.assigns.auix.entity.id
+
+    Product
+    |> where([p], p.id == ^id)
+    |> Repo.update_all(set: [inactive: true])
 
     {:ok, assign_auix(socket, :fields_to_reject, [:name])}
   end

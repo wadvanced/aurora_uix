@@ -473,6 +473,8 @@ defmodule Aurora.Uix.Integration.Ctx.FieldsParser do
   defp field_embedded_resource(parent_resource_name, %Embedded{field: field}),
     do: field_embedded_resource(parent_resource_name, field)
 
+  # Resource name is built from compile-time metadata, not request input.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp field_embedded_resource(parent_resource_name, field) do
     String.to_atom("#{parent_resource_name}__#{field}")
   end

@@ -6,7 +6,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.OneToManyActions do
   ## Key Features
 
   - Declares the product transactions list with a custom header, row and footer actions
-  - Declares the products list of a location with replaced action icons
+  - Declares the products list of a location with replaced action icons and no row delete
 
   ## Key Constraints
 
@@ -63,7 +63,8 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.OneToManyActions do
             :reference,
             :name,
             products: [
-              action_icons: [default_new: "hero-sparkles", default_row_edit: "hero-pencil-square"]
+              action_icons: [default_new: "hero-sparkles", default_row_edit: "hero-pencil-square"],
+              remove_row_action: :default_row_delete
             ]
           ])
         end

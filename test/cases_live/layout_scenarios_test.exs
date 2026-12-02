@@ -188,6 +188,8 @@ defmodule Aurora.UixWeb.Test.LayoutScenariosTest do
       assert_group_field(view, "group-sale_prices", 1, "list_price")
       assert_group_field(view, "group-sale_prices", 2, "rrp")
     end)
+
+    check_a_tab_of_a_layout_rendered_inside_the_form_switches(conn)
   end
 
   test "sections and nested sections show one tab at a time", %{conn: conn} do
@@ -201,6 +203,31 @@ defmodule Aurora.UixWeb.Test.LayoutScenariosTest do
 
       assert_section_button_is_active(view, "quantities", :tab_index_1)
       refute_section_button_is_active(view, "sale_prices", :tab_index_2)
+
+      # A malformed tab from the client switches nothing, instead of crashing the view.
+      view
+      |> element(".auix-sections-tab-container button[data-button-tab-index='2']")
+      |> render_click(%{"tab-id" => "not json"})
+
+      assert_section_button_is_active(view, "quantities", :tab_index_1)
+
+      # Nor does a tab the layout does not have.
+      %{"sections_id" => sections_id} =
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(".auix-sections-tab-container button[data-button-tab-index='2']")
+        |> LazyHTML.attribute("phx-value-tab-id")
+        |> List.first()
+        |> Jason.decode!()
+
+      view
+      |> element(".auix-sections-tab-container button[data-button-tab-index='2']")
+      |> render_click(%{
+        "tab-id" => Jason.encode!(%{sections_id: sections_id, tab_id: "no-such-tab"})
+      })
+
+      assert_section_button_is_active(view, "quantities", :tab_index_1)
 
       assert_field_is_visible_in_section(
         view,
@@ -684,6 +711,16 @@ defmodule Aurora.UixWeb.Test.LayoutScenariosTest do
     assert_values_order(fields_as_string, inputs)
   end
 
+  @spec tab_class(Phoenix.LiveViewTest.View.t(), binary()) :: binary() | nil
+  defp tab_class(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("class")
+    |> List.first()
+  end
+
   @spec assert_nested_sections(Phoenix.LiveViewTest.View.t()) :: true
   defp assert_nested_sections(view) do
     assert_section_button_is_active(view, "references", :sections_index_1, :tab_index_1)
@@ -769,5 +806,26 @@ defmodule Aurora.UixWeb.Test.LayoutScenariosTest do
     end)
 
     true
+  end
+
+  # Part of "groups lay out the form".
+  @spec check_a_tab_of_a_layout_rendered_inside_the_form_switches(Plug.Conn.t()) :: term()
+  defp check_a_tab_of_a_layout_rendered_inside_the_form_switches(conn) do
+    each_backend(fn backend ->
+      [product] = create_sample_products_with_embeds(1)
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "embeds-expanded", "products", "/#{product.id}/edit"))
+
+      tabs = ".auix-embeds-one-container .auix-sections-tab-container button"
+      active = tab_class(view, "#{tabs}[data-button-tab-index='1']")
+      inactive = tab_class(view, "#{tabs}[data-button-tab-index='2']")
+      refute active == inactive
+
+      view |> element("#{tabs}[data-button-tab-index='2']") |> render_click()
+
+      assert tab_class(view, "#{tabs}[data-button-tab-index='2']") == active
+      assert tab_class(view, "#{tabs}[data-button-tab-index='1']") == inactive
+    end)
   end
 end

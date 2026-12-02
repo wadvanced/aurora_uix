@@ -1,23 +1,20 @@
 # Resource Metadata
 
-Aurora UIX uses resource metadata to describe your data models and their UI behavior. This declarative system enables rich, metadata-driven UI configuration for Ecto schemas and custom data structures in Phoenix LiveView applications.
+A **resource** describes how the fields and associations of one schema may be rendered in the generated UI: their labels, input types, constraints, option lists and renderers, and where the data comes from (a context module or an Ash resource). Your schema keeps the data structure and its validation rules; the resource adds what the UI needs to know. Which of those fields each view shows, and where, is the work of the [layouts](layouts.md).
 
-Resource metadata transforms schema definitions into complete UI configurations, automatically handling type inference, associations, and field rendering strategies.
+You declare a resource with the `auix_resource_metadata` macro. Aurora UIX reads the schema at compile time, applies what you declared on top of what it found, and builds an `Aurora.Uix.Resource` for the generated views. Two backends are supported: Ecto schemas with [`aurora_ctx`](https://hexdocs.pm/aurora_ctx) contexts, and Ash resources. This guide has three parts:
 
-## Overview
+1. **The common part**: key concepts, how the metadata is built, the macro, the field properties and the associations. All of it applies to both backends.
+2. **[Context-Based Resources (Ecto)](#context-based-resources-ecto)**: the options, the context functions and the saving that are specific to Ecto.
+3. **[Ash Resources](#ash-resources)**: the options, the actions and the saving that are specific to Ash.
 
-Resource metadata bridges the gap between data schema definitions and UI requirements. While schemas (Ecto or Ash) define data structure and validation rules, they don't contain presentation logic. Aurora UIX's metadata system adds UI-specific properties to fields and associations, enabling complete CRUD UI generation with minimal boilerplate.
-
-Aurora UIX supports two backend types:
-
-- **Context-based** - Traditional Phoenix Context modules with Ecto schemas
-- **Ash Framework** - Ash resources with declarative actions
+A data layer of another kind plugs in through [Custom Backends](../advanced/custom_backends.md#defining-custom-backends).
 
 ## Key Concepts
 
 ### Resources
 
-A **Resource** is the central configuration object that describes how a schema should be rendered in the UI. It maps a schema's fields and associations to field metadata that drives rendering and interaction.
+A **Resource** is the central configuration object. It lays out how the fields and associations of a schema may be rendered in the UI, mapping each of them to field metadata that drives its rendering and interaction. It does not decide which of them a view shows or where: a [layout](layouts.md) does.
 
 ### Fields and Associations
 
@@ -33,102 +30,17 @@ Fields and associations are the central elements driving UI rendering:
 
 The `auix_resource_metadata` macro provides a declarative interface for configuring both fields and associations with UI-specific properties. It processes the schema at compile-time, generating a `Aurora.Uix.Resource` struct with complete metadata.
 
+## How Resource Metadata Is Built
 
-## Metadata Generation Process
+The metadata is built at compile time, so the generated views carry no runtime cost for it. These steps are the same for both backends:
 
-Resource metadata generation follows a multi-step compile-time process that adapts based on the backend type (Context-based or Ash Framework):
+1. **Backend Detection** - Determines the resource type from the schema module: `:ash` for an Ash resource, `:ctx` for an Ecto schema. Either option names the schema (`:schema` or `:ash_resource`). The `:type` option overrides the detection
+2. **Schema Parsing** - The backend parser inspects the schema's fields, types and associations and creates an `Aurora.Uix.Field` struct for each, with defaults based on its type (see [Context-Based Resources](#how-an-ecto-schema-is-parsed) and [Ash Resources](#how-an-ash-resource-is-parsed))
+3. **Configuration Application** - Applies the customizations declared in the resource metadata block to the fields
+4. **Field Ordering** - Keeps the order the schema declares, with associations after the other fields. The order of the `field` entries does not change it; a `field` entry for a key the schema lacks is appended at the end. Use a [layout](layouts.md) to choose what each view shows and in which order
+5. **Finalization** - Converts field lists to maps for efficient runtime access and generates a `fields_order` list
 
-### Common Steps (Both Backends)
-
-1. **Backend Detection** - Determines the resource type from the schema module: `:ash` for an Ash resource, `:ctx` for an Ecto schema. The `:type` option overrides it
-2. **Configuration Application** - Applies user-defined customizations from the resource metadata block to fields
-3. **Field Ordering** - Keeps the order the schema declares, with associations after the other fields. The order of the `field` entries does not change it; a `field` entry for a key the schema lacks is appended at the end. Use a [layout](layouts.md) to choose what each view shows and in which order
-4. **Finalization** - Converts field lists to maps for efficient runtime access and generates a `fields_order` list
-
-### Context-based Resources (Ecto)
-
-For traditional Phoenix Context modules with Ecto schemas:
-
-1. **Schema Parsing** - Inspects schema fields, types, and associations at compile-time using Ecto's reflection API (`__schema__/1`, `__changeset__/0`)
-2. **Field Initialization** - Creates `Aurora.Uix.Field` structs with default values based on Ecto types (`:string` → `:text`, `:boolean` → `:checkbox`, etc.)
-3. **Association Processing** - Detects and configures:
-   - `belongs_to` → Many-to-one associations (rendered as select dropdowns)
-   - `has_many` → One-to-many associations (rendered as nested lists)
-   - `has_one` → One-to-one associations
-   - `many_to_many` → Many-to-many associations (rendered as a list of checkboxes)
-   - `embeds_one`/`embeds_many` → Embedded schemas (rendered inline)
-4. **Context Function Discovery** - Infers the CRUD function names from the context module, such as
-   `list_products_paginated/1` and `get_product/2` (see [Context Functions](#context-functions))
-
-### Ash Framework Resources
-
-For Ash resources with declarative actions:
-
-1. **Resource Parsing** - Inspects Ash resource attributes, relationships, and actions using `Ash.Resource.Info` API
-2. **Type Conversion** - Maps Ash types to Ecto-compatible types:
-   - `Ash.Type.String` → `:string`
-   - `Ash.Type.Integer` → `:integer`
-   - `Ash.Type.Decimal` → `:decimal`
-   - `Ash.Type.UtcDatetime` → `:utc_datetime`
-   - Parameterized types and custom types are handled appropriately
-3. **Field Initialization** - Creates `Aurora.Uix.Field` structs with Ash-specific metadata (constraints, validations)
-4. **Relationship Processing** - Detects and configures:
-   - `belongs_to` → Many-to-one relationships (rendered as select dropdowns)
-   - `has_many` → One-to-many relationships (rendered as nested lists)
-   - `has_one` → One-to-one relationships
-   - `many_to_many` → Many-to-many relationships (rendered as a list of checkboxes)
-   - Embedded resources → Nested Ash resources, rendered inline (see [Embedded Resources](#embedded-resources))
-5. **Calculations and Aggregates** - Discovers Ash calculations and aggregates and parses them into fields. A calculation takes its declared type and an aggregate the type Ash resolves for it (for example `count → :integer`, `exists → :boolean`; a `sum` or a `max` follows the aggregated field). Both are disabled in forms. Fields whose type can't be inferred can be overridden via the metadata block — see [Calculations and Aggregates](ash_integration.md#calculations-and-aggregates).
-6. **Action Resolution** - Discovers CRUD actions from Ash resource:
-   - Prioritizes primary actions (`:read`, `:create`, `:update`, `:destroy`)
-   - Falls back to first available action of the required type
-   - Validates pagination support for list operations
-   - Creates function references wrapped in `Aurora.Uix.Integration.Connector` structs
-
-### Embedded Resources
-
-An embedded field (`embeds_one`, `embeds_many`, an Ash attribute whose type is an embedded
-resource) is rendered with a resource that describes the embedded schema. The library creates one
-for every embedded field, named `<parent>__<field>`:
-
-- Parent resource: `:post`
-- Resource created for its `comment` field: `:post__comment`
-
-To set field options for the embedded record, declare a resource on the embedded schema and name
-it in the parent with `resource:`:
-
-```elixir
-auix_resource_metadata :employer do
-  ash_resource Employer
-  field :legal_rep, resource: :legal_contact
-  field :hr_manager, resource: :hr_contact
-end
-
-auix_resource_metadata :legal_contact do
-  ash_resource Contact
-  field :phone, required: true
-end
-
-auix_resource_metadata :hr_contact, ash_resource: Contact
-```
-
-Without `resource:` an embedded field uses the resource named `<parent>__<field>`: the one the
-module declares under that name, else the one the library creates.
-
-The backend decides whether a schema is embedded-only: an Ash resource with
-`data_layer: :embedded`, and an Ecto schema without a table (`embedded_schema`, and the inline
-schema of `embeds_one` and `embeds_many`). A resource on such a schema generates no modules,
-whatever its name, and on the Ecto backend it needs no `context:`.
-
-An Ecto schema with a table can also be embedded. A resource declared on it is a standalone
-resource: it needs `context:` with its CRUD functions and generates its modules. Remove the
-declaration to use the resource the library creates.
-
-`resource:` is checked when the module compiles: the name must be a resource of the module,
-declared or imported; that resource must describe the schema the field relates to; and the field
-must be an embedded field or an association.
-
-This compile-time generation ensures minimal runtime overhead while providing complete UI configuration through introspection, regardless of the backend framework used.
+The backend decides how CRUD operations are resolved: the context backend looks for functions such as `list_products/1`, `get_product/2` and `create_product/1` in the context module, and the Ash backend resolves actions such as `:read`, `:create`, `:update` and `:destroy` from the Ash resource.
 
 ## Defining Resource Metadata
 
@@ -140,80 +52,7 @@ Use `auix_resource_metadata` in your module. It accepts:
 - `do` block - Field configuration using `field` or `fields`
 
 Options are validated at compile time: an unknown or mistyped option fails compilation
-with the line that declares it.
-
-Aurora UIX supports two types of resource backends:
-
-1. **Context-based Resources** - Traditional Phoenix Context modules with Ecto schemas
-2. **Ash Framework Resources** - Ash resources
-
-### Context-based Resources
-
-For traditional Ecto schemas with Phoenix Context modules:
-
-- `:schema` (module()) - Required. Your Ecto schema module
-- `:context` (module()) - Context module with CRUD functions. Required unless the schema has no table (see [Embedded Resources](#embedded-resources))
-
-<a id="context-functions"></a>
-
-#### Context Functions
-
-The library looks in the context for one function per operation. The names come from the schema:
-`<source>` is its table name (`products`) and `<module>` is the last part of the module name,
-underscored (`product`). The first name found with the right arity is used, and compilation fails
-when there is none. Contexts generated with
-[Aurora.Ctx](https://hexdocs.pm/aurora_ctx) have these functions.
-
-| Option | Names looked for | Called with | Returns |
-|---|---|---|---|
-| `:list_function` | `list_<source>/1`, `list_<module>/1` | Query options | The entries, for selectors and for ordered or filtered one-to-many lists |
-| `:list_function_paginated` | `list_<source>_paginated/1`, `list_<module>_paginated/1` | Query options with `:paginate` | An `%Aurora.Ctx.Pagination{}` for the index, as `Aurora.Ctx.Core.list_paginated/3` builds |
-| `:get_function` | `get_<module>/2`, `get_<module>!/2` | Id, options with `:preload` | The record |
-| `:new_function` | `new_<module>/2` | Attributes, options with `:preload` | A new struct |
-| `:change_function` | `change_<module>/2` | Record, attributes | A changeset |
-| `:create_function` | `create_<module>/1` | Attributes | `{:ok, record}` or `{:error, changeset}` |
-| `:update_function` | `update_<module>/2` | Record, attributes | `{:ok, record}` or `{:error, changeset}` |
-| `:delete_function` | `delete_<module>/1`, `delete_<module>!/1` | Record | `{:ok, record}`; any other value is reported as a refused delete |
-
-> A context with only `delete_<module>!/1` returns the record itself, so each delete is reported as
-> refused although it happened ([#725](https://github.com/wadvanced/aurora_uix/issues/725)). Give the
-> context a `delete_<module>/1`.
-
-To use a function with another name, give it in `backend_opts` as a captured function. It replaces
-the discovery of that operation only:
-
-```elixir
-auix_resource_metadata :product,
-  context: MyApp.Inventory,
-  schema: MyApp.Inventory.Product,
-  backend_opts: [
-    list_function_paginated: &MyApp.Inventory.list_available_products/1,
-    delete_function: &MyApp.Inventory.archive_product/1
-  ]
-```
-
-### Ash Framework Resources
-
-For Ash Framework resources:
-
-- `:ash_resource` (module()) - Required. Your Ash resource module
-- `:ash_actor_assign` (atom()) - Optional, inside `backend_opts`. Name of the
-  `socket.assigns` key that holds the actor used to authorize policy-protected
-  resources. Default `nil` (no `actor:` forwarded). When set, every CRUD call
-  generated by Aurora UIX receives `actor: socket.assigns[<assign>]`.
-  `:actor_assign` is accepted as an alias.
-
-  ```elixir
-  auix_resource_metadata :template,
-    ash_resource: MyApp.Templates.InterfaceDocumentTemplate,
-    backend_opts: [ash_actor_assign: :current_user]
-  ```
-
-  See [Ash Authorization → Authorization and policies](ash_authorization.md#authorization-and-policies)
-  for the worked example, troubleshooting checklist, and the full behaviour
-  matrix.
-
-When using Ash resources, you can also use `:schema` as an alias for `:ash_resource` 
+with the line that declares it. The options that name the schema and its CRUD functions depend on the backend; see [Context-Based Resources (Ecto)](#context-based-resources-ecto) and [Ash Resources](#ash-resources). The following apply to both.
 
 ### Index Query Options
 
@@ -225,6 +64,16 @@ options for one layout, and the layout's value replaces the resource's.
 - `:preload` (list()) - Associations the index list loads besides the ones its layout renders, for
   an `option_label` function, a custom renderer or a hook that reads them. Entries are association
   names or nested keyword lists, such as `[:category, posts: :author]`. It works on both backends.
+
+The `where` also bounds what the generated views reach. A record it leaves out does not open by URL:
+its show, edit and show-edit routes redirect to the index with "Item not found". It is not deleted
+either, from its row or through the selection. The record is read by the get function with the
+`where` added, so the get function stays the authority for reading one record: a list function or
+list action that filters more does not stop a record from opening, and a record that a show handler
+moves out of the list keeps its view open. A `get_function` you write passes the `:where` option to
+its query. The filter bar and the pagination play no part, since they only narrow what the user
+chose to see. What a save writes is still the host's to check, in its changeset or Ash action, and
+on Ash resources the actions' policies apply as well.
 
 ```elixir
 auix_resource_metadata :product do
@@ -261,81 +110,6 @@ auix_resource_metadata :product,
 This is a different mechanism from the arity-1, `assigns`-receiving functions accepted by
 per-layout title/subtitle options (`:page_title`, `:edit_title`, and similar) — see
 [Layout System → Dynamic Titles and Subtitles](layouts.md#dynamic-titles-and-subtitles) for that.
-
-Let's see examples for both approaches:
-
-### Example Schema
-
-```elixir
-defmodule MyApp.Inventory.Product do
-  use Ecto.Schema
-
-  schema "products" do
-    field(:reference, :string)
-    field(:name, :string)
-    field(:description, :string)
-    field(:quantity_at_hand, :decimal)
-    field(:quantity_initial, :decimal)
-    field(:quantity_entries, :decimal)
-    field(:quantity_exits, :decimal)
-    field(:cost, :decimal)
-    field(:msrp, :decimal)
-    field(:rrp, :decimal)
-    field(:list_price, :decimal)
-    field(:discounted_price, :decimal)
-    field(:weight, :decimal)
-    field(:length, :decimal)
-    field(:width, :decimal)
-    field(:height, :decimal)
-    field(:image, :binary)
-    field(:thumbnail, :binary)
-    field(:status, :string, default: "in_stock")
-    field(:deleted, :boolean, default: false)
-    field(:inactive, :boolean, default: false)
-
-    timestamps()
-  end
-end
-```
-
-### Context-based Resource Configuration
-
-To generate the resource metadata for a Context-based resource:
-
-```elixir
-defmodule MyAppWeb.ProductViews do
-  use Aurora.Uix
-
-  alias MyApp.Inventory
-  alias MyApp.Inventory.Product
-
-  auix_resource_metadata :product do
-    context Inventory
-    schema Product
-    field :name, placeholder: "Product name", length: 40, required: true
-    field :description, length: 255
-    field :list_price, precision: 12, scale: 2, readonly: true
-  end
-end
-```
-
-### Ash Resource Configuration
-
-For Ash Framework resources, use `:ash_resource`:
-
-```elixir
-defmodule MyAppWeb.BlogViews do
-  use Aurora.Uix
-
-  alias MyApp.Blog.Author
-
-  auix_resource_metadata :author do
-    ash_resource Author
-    field :name, required: true
-    field :bio, html_type: :textarea
-  end
-end
-```
 
 ### Generated Resource Structure
 
@@ -385,29 +159,6 @@ The macro generates a `Aurora.Uix.Resource` struct containing:
 }
 ```
 
-### Backend Types
-
-Aurora UIX detects the backend type from the schema module, whichever option names it
-(`:schema` or `:ash_resource`):
-
-- **`:ctx`** - The module is an Ecto schema. It also needs `:context`
-- **`:ash`** - The module is an Ash resource
-
-The backend type determines how CRUD operations are resolved:
-
-- **Context backend** - Looks for functions like `list_products/1`, `get_product/2`, 
-  `create_product/1` in the context module
-- **Ash backend** - Resolves actions like `:read`, `:create`, `:update`, `:destroy` 
-  from the Ash resource
-
-> **Note:** Aurora UIX's architecture supports custom backend implementations beyond Context
-> and Ash. You can integrate other data layers or frameworks by implementing the required
-> behaviours. See [Custom Backends](../advanced/custom_backends.md#defining-custom-backends)
-> for details.
-
-- `Aurora.Uix.Resource` - Holds information about the resource to be rendered.
-- `Aurora.Uix.Field` - Struct for the available field properties.
-
 ## Field Properties
 
 Each field in the resource metadata is a `Aurora.Uix.Field` struct with the following properties:
@@ -441,7 +192,10 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 - `precision` - Total number of digits for numeric fields (`:decimal`, `:float`)
 - `scale` - Number of digits to the right of decimal separator for numeric fields
 - `required` - If true, the field should not be empty
-- `filterable?` - If true, the field can participate in filtering UI interfaces
+- `filterable?` - If true, the field can participate in filtering UI interfaces. The index filter applies only
+  these fields, each with the conditions its filter bar lists; a filter the client sends for another field or
+  condition is ignored. The filter compares the stored value, not the rendered one, so set it to `false` on a
+  column whose renderer masks or shortens its value, or the full value can be searched
 - `generated?` - If true, the value is not stored with the entity (an Ash calculation or aggregate) and is loaded with it
   wherever a layout renders the field. The Ash parser detects the calculations and aggregates of a resource; declare it for
   any other field that needs the same load. `data: %{generated: true}` is no longer accepted
@@ -453,6 +207,33 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 - `readonly` - If true, the field should not accept changes (rendered but not editable)
 - `disabled` - If true, the field does not participate in form interaction (appears disabled)
 - `omitted` - If true, the field is completely excluded from the UI (as if it doesn't exist)
+
+A save keeps only the fields the form layout places that are neither `readonly`, `disabled` nor
+`omitted`, and that the handler does not hide with `:fields_to_reject`; a value the client sends for
+any other field is dropped before your changeset or action sees it. Keys that start with `_` are
+kept: name a control of your own under the form that way, such as a submit button
+`product[_send_now]`. A key that names no field the form offers is dropped with no error on the
+page, and the save logs a warning that names it.
+
+A renderer of your own writes a field in its own shape, and the save takes what it sends, when it
+is declared for the form: with `edit_renderer:`, with `renderer:` on the field in the form layout
+itself, or in the form layout's `renderers:` table. A `renderer:` of the resource metadata, which
+the layouts share, and an entry of another `renderers:` table, do so for a field of
+one input only. An association, an embed and a list the default renderer only shows keep the rules
+of the default renderer under such a renderer, because it may leave the form to the default one:
+declare `edit_renderer:` for a renderer that writes their inputs in the form. The renderers of the
+library's catalog, such as `:badge` or `:toggle_switch`, take the single value their input submits.
+
+Inside an embed or a one-to-one form the rule applies with that form's own
+layout: an `embeds_one` or one-to-one form takes its `readonly` values from the record it edits,
+and one that offers nothing for editing writes nothing to a record without it. An
+`embeds_many` entry of a schema without a primary key keeps the read-only values it submits, because
+the backend rebuilds each such entry from the form. A list the default renderer shows read-only,
+such as an array of values, is not saved unless a renderer declared for the form renders an input
+for it.
+
+`omitted` and `hidden` shape the forms, the show views and the default index. A field you name in
+`index_columns` is a column of that index whatever they say.
 
 ### Selector, Embed and Upload Options
 
@@ -563,7 +344,9 @@ end
   - `:no_download` — does nothing (button click is a no-op).
   - `{:error, reason}` — displays `reason` as an error flash.
 - `:downloadable?` — a boolean, or a callback evaluated when the component mounts or updates, that
-  controls whether the Download button is visible. It is only read when `:download` is also set:
+  controls whether the file downloads, and whether the Download button is visible. The download
+  event serves only a field the layout renders, not one it marks `omitted`, and that
+  `:downloadable?` allows, whoever sends it. It is only read when `:download` is also set:
   without `:download` no button is rendered and the callback is not invoked. A callback accepts arity 1, 2, or 3 (same dispatch as `:download`) and must return a boolean.
   **When omitted, the button is hidden**: set `downloadable?: true` to show it always, or use a
   callback such as one that checks the value is not `nil`.
@@ -744,6 +527,16 @@ An option set in the layout takes precedence over the same option in `query_opts
 still applies. Above, the rows keep the `where` of the metadata and follow the `order_by` of the
 layout.
 
+The options of a select, the candidates of a many-to-many and the rows of a one-to-many list are
+read with the field's own `query_opts` and with the `where` the related resource's own views list
+with: its index layout's, or else the resource's. A select or a many-to-many also lists the records
+the field already holds, whatever that `where` says, so a form never loses the value it opened
+with. That `where` bounds what a form lists, not what it saves: your changeset or action refuses an
+id it must not take.
+
+A row is deleted only when the list would show it: it belongs to the parent being edited and
+matches the `where`.
+
 ### One-to-One (has_one)
 
 A **one-to-one** field shows the form of the related record inside the parent form, with the inputs
@@ -810,6 +603,162 @@ form. The list starts collapsed unless the field sets
 Field options of the embedded records come from their own resource; see
 [Embedded Resources](#embedded-resources).
 
+## Embedded Resources
+
+An embedded field (`embeds_one`, `embeds_many`, an Ash attribute whose type is an embedded
+resource) is rendered with a resource that describes the embedded schema. The library creates one
+for every embedded field, named `<parent>__<field>`:
+
+- Parent resource: `:post`
+- Resource created for its `comment` field: `:post__comment`
+
+To set field options for the embedded record, declare a resource on the embedded schema and name
+it in the parent with `resource:`:
+
+```elixir
+auix_resource_metadata :employer do
+  ash_resource Employer
+  field :legal_rep, resource: :legal_contact
+  field :hr_manager, resource: :hr_contact
+end
+
+auix_resource_metadata :legal_contact do
+  ash_resource Contact
+  field :phone, required: true
+end
+
+auix_resource_metadata :hr_contact, ash_resource: Contact
+```
+
+Without `resource:` an embedded field uses the resource named `<parent>__<field>`: the one the
+module declares under that name, else the one the library creates.
+
+The backend decides whether a schema is embedded-only: an Ash resource with
+`data_layer: :embedded`, and an Ecto schema without a table (`embedded_schema`, and the inline
+schema of `embeds_one` and `embeds_many`). A resource on such a schema generates no modules,
+whatever its name, and on the Ecto backend it needs no `context:`.
+
+An Ecto schema with a table can also be embedded. A resource declared on it is a standalone
+resource: it needs `context:` with its CRUD functions and generates its modules. Remove the
+declaration to use the resource the library creates.
+
+`resource:` is checked when the module compiles: the name must be a resource of the module,
+declared or imported; that resource must describe the schema the field relates to; and the field
+must be an embedded field or an association.
+
+## Context-Based Resources (Ecto)
+
+A context-based resource describes an Ecto schema and reads and writes it through the functions of a Phoenix context. Declare it with:
+
+- `:schema` (module()) - Required. Your Ecto schema module
+- `:context` (module()) - Context module with CRUD functions. Required unless the schema has no table (see [Embedded Resources](#embedded-resources))
+
+### Example
+
+Given this schema:
+
+```elixir
+defmodule MyApp.Inventory.Product do
+  use Ecto.Schema
+
+  schema "products" do
+    field(:reference, :string)
+    field(:name, :string)
+    field(:description, :string)
+    field(:quantity_at_hand, :decimal)
+    field(:quantity_initial, :decimal)
+    field(:quantity_entries, :decimal)
+    field(:quantity_exits, :decimal)
+    field(:cost, :decimal)
+    field(:msrp, :decimal)
+    field(:rrp, :decimal)
+    field(:list_price, :decimal)
+    field(:discounted_price, :decimal)
+    field(:weight, :decimal)
+    field(:length, :decimal)
+    field(:width, :decimal)
+    field(:height, :decimal)
+    field(:image, :binary)
+    field(:thumbnail, :binary)
+    field(:status, :string, default: "in_stock")
+    field(:deleted, :boolean, default: false)
+    field(:inactive, :boolean, default: false)
+
+    timestamps()
+  end
+end
+```
+
+the resource metadata is:
+
+```elixir
+defmodule MyAppWeb.ProductViews do
+  use Aurora.Uix
+
+  alias MyApp.Inventory
+  alias MyApp.Inventory.Product
+
+  auix_resource_metadata :product do
+    context Inventory
+    schema Product
+    field :name, placeholder: "Product name", length: 40, required: true
+    field :description, length: 255
+    field :list_price, precision: 12, scale: 2, readonly: true
+  end
+end
+```
+
+### How an Ecto Schema Is Parsed
+
+1. **Schema Parsing** - Inspects schema fields, types, and associations at compile-time using Ecto's reflection API (`__schema__/1`, `__changeset__/0`)
+2. **Field Initialization** - Creates `Aurora.Uix.Field` structs with default values based on Ecto types (`:string` → `:text`, `:boolean` → `:checkbox`, etc.)
+3. **Association Processing** - Detects and configures:
+   - `belongs_to` → Many-to-one associations (rendered as select dropdowns)
+   - `has_many` → One-to-many associations (rendered as nested lists)
+   - `has_one` → One-to-one associations
+   - `many_to_many` → Many-to-many associations (rendered as a list of checkboxes)
+   - `embeds_one`/`embeds_many` → Embedded schemas (rendered inline)
+4. **Context Function Discovery** - Infers the CRUD function names from the context module, such as
+   `list_products_paginated/1` and `get_product/2` (see [Context Functions](#context-functions))
+
+<a id="context-functions"></a>
+
+### Context Functions
+
+The library looks in the context for one function per operation. The names come from the schema:
+`<source>` is its table name (`products`) and `<module>` is the last part of the module name,
+underscored (`product`). The first name found with the right arity is used, and compilation fails
+when there is none. Contexts generated with
+[Aurora.Ctx](https://hexdocs.pm/aurora_ctx) have these functions.
+
+| Option | Names looked for | Called with | Returns |
+|---|---|---|---|
+| `:list_function` | `list_<source>/1`, `list_<module>/1` | Query options | The entries, for selectors and for ordered or filtered one-to-many lists |
+| `:list_function_paginated` | `list_<source>_paginated/1`, `list_<module>_paginated/1` | Query options with `:paginate` | An `%Aurora.Ctx.Pagination{}` for the index, as `Aurora.Ctx.Core.list_paginated/3` builds |
+| `:get_function` | `get_<module>/2`, `get_<module>!/2` | Id, options with `:preload` and, from an index with a `where`, `:where` | The record, or `nil` when the `where` leaves it out |
+| `:new_function` | `new_<module>/2` | Attributes, options with `:preload` | A new struct |
+| `:change_function` | `change_<module>/2` | Record, attributes | A changeset |
+| `:create_function` | `create_<module>/1` | Attributes | `{:ok, record}` or `{:error, changeset}` |
+| `:update_function` | `update_<module>/2` | Record, attributes | `{:ok, record}` or `{:error, changeset}` |
+| `:delete_function` | `delete_<module>/1`, `delete_<module>!/1` | Record | `{:ok, record}`; any other value is reported as a refused delete |
+
+> A context with only `delete_<module>!/1` returns the record itself, so each delete is reported as
+> refused although it happened ([#725](https://github.com/wadvanced/aurora_uix/issues/725)). Give the
+> context a `delete_<module>/1`.
+
+To use a function with another name, give it in `backend_opts` as a captured function. It replaces
+the discovery of that operation only:
+
+```elixir
+auix_resource_metadata :product,
+  context: MyApp.Inventory,
+  schema: MyApp.Inventory.Product,
+  backend_opts: [
+    list_function_paginated: &MyApp.Inventory.list_available_products/1,
+    delete_function: &MyApp.Inventory.archive_product/1
+  ]
+```
+
 ### Saving Associations and Embeds (Ecto)
 
 Use `cast_assoc/3` for a one-to-one association, `cast_embed/3` for embeds, and `put_assoc/4` with
@@ -855,7 +804,9 @@ defmodule MyApp.Inventory.Product do
 
   # Only a form that has the field changes the members
   defp put_suppliers(changeset, %{"suppliers" => ids}) do
-    ids = Enum.reject(ids, &(&1 == ""))
+    # The ids come from the form: cast them, so one that is no id of a supplier names none
+    # instead of raising in the query.
+    ids = for id <- List.wrap(ids), {:ok, uuid} <- [Ecto.UUID.cast(id)], do: uuid
     put_assoc(changeset, :suppliers, Repo.all(from s in Supplier, where: s.id in ^ids))
   end
 
@@ -864,6 +815,67 @@ end
 ```
 
 `cast_assoc(:product_barcode)` calls `ProductBarcode.changeset/2`.
+
+## Ash Resources
+
+An Ash resource is described with `:ash_resource`, and its CRUD runs through the resource's own actions:
+
+- `:ash_resource` (module()) - Required. Your Ash resource module (`:schema` is accepted as an alias)
+- `:ash_actor_assign` (atom()) - Optional, inside `backend_opts`. Name of the
+  `socket.assigns` key that holds the actor used to authorize policy-protected
+  resources. Default `nil` (no `actor:` forwarded). When set, every CRUD call
+  generated by Aurora UIX receives `actor: socket.assigns[<assign>]`.
+  `:actor_assign` is accepted as an alias.
+
+  ```elixir
+  auix_resource_metadata :template,
+    ash_resource: MyApp.Templates.InterfaceDocumentTemplate,
+    backend_opts: [ash_actor_assign: :current_user]
+  ```
+
+  See [Ash Authorization → Authorization and policies](ash_authorization.md#authorization-and-policies)
+  for the worked example, troubleshooting checklist, and the full behaviour
+  matrix.
+
+
+### Example
+
+```elixir
+defmodule MyAppWeb.BlogViews do
+  use Aurora.Uix
+
+  alias MyApp.Blog.Author
+
+  auix_resource_metadata :author do
+    ash_resource Author
+    field :name, required: true
+    field :bio, html_type: :textarea
+  end
+end
+```
+
+### How an Ash Resource Is Parsed
+
+1. **Resource Parsing** - Inspects Ash resource attributes, relationships, and actions using `Ash.Resource.Info` API
+2. **Type Conversion** - Maps Ash types to Ecto-compatible types:
+   - `Ash.Type.String` → `:string`
+   - `Ash.Type.Integer` → `:integer`
+   - `Ash.Type.Decimal` → `:decimal`
+   - `Ash.Type.UtcDatetime` → `:utc_datetime`
+   - Parameterized types and custom types are handled appropriately
+3. **Field Initialization** - Creates `Aurora.Uix.Field` structs with Ash-specific metadata (constraints, validations)
+4. **Relationship Processing** - Detects and configures:
+   - `belongs_to` → Many-to-one relationships (rendered as select dropdowns)
+   - `has_many` → One-to-many relationships (rendered as nested lists)
+   - `has_one` → One-to-one relationships
+   - `many_to_many` → Many-to-many relationships (rendered as a list of checkboxes)
+   - Embedded resources → Nested Ash resources, rendered inline (see [Embedded Resources](#embedded-resources))
+5. **Calculations and Aggregates** - Discovers Ash calculations and aggregates and parses them into fields. A calculation takes its declared type and an aggregate the type Ash resolves for it (for example `count → :integer`, `exists → :boolean`; a `sum` or a `max` follows the aggregated field). Both are disabled in forms. Fields whose type can't be inferred can be overridden via the metadata block — see [Calculations and Aggregates](ash_integration.md#calculations-and-aggregates).
+6. **Action Resolution** - Discovers CRUD actions from Ash resource:
+   - Prioritizes primary actions (`:read`, `:create`, `:update`, `:destroy`)
+   - Falls back to first available action of the required type
+   - Validates pagination support for list operations
+   - Creates function references wrapped in `Aurora.Uix.Integration.Connector` structs
 
 ### Saving Associations and Embeds (Ash)
 
@@ -948,8 +960,4 @@ Without the argument of a one-to-one relationship, opening the form raises
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub, including a [field options reference table](../customization/customization.md#6-field-and-resource-options-reference)
 - [Layout System](layouts.md) — arrange the configured fields in index, form, and show views
 - [Ash Integration](ash_integration.md) — Ash-specific metadata options and action resolution
-- [Organizing Modules](organizing_modules.md) — separating resource metadata from UI modules
-
-
-
-
+- [Reusing Resource Metadata and Layouts](organizing_modules.md) — separating resource metadata from UI modules

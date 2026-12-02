@@ -10,6 +10,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Options do
   - Marks, in each index row, whether the relationship of the row is loaded
   - Declares the product transactions index with a layout preload and the product locations
     resource with a preload and a `where`
+  - Lists the location of a product as an index column, labelled by the location name
 
   ## Key Constraints
 
@@ -36,7 +37,9 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Options do
     quote do
       use Aurora.UixWeb.Test.Mirror, unquote(opts)
 
-      mirror_resource(:product)
+      mirror_resource :product do
+        field(:product_location_id, option_label: :name)
+      end
 
       mirror_resource :product_transaction do
         field(:type, index_renderer: &Options.product_marker/1)
@@ -56,7 +59,9 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Options do
       end
 
       auix_create_ui do
-        index_columns(:product, [:id, :reference, :name, :description, :quantity_at_hand],
+        index_columns(
+          :product,
+          [:id, :reference, :name, :description, :quantity_at_hand, :product_location_id],
           page_title: "The Products Listing",
           get_streams: &Options.get_streams/1,
           row_id: &Options.row_id/1
@@ -70,6 +75,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Options do
           inline([:reference, :name, :description])
           inline([:quantity_at_hand, :quantity_initial])
           inline([:list_price, :rrp])
+          inline([:product_location_id])
         end
 
         show_layout :product,

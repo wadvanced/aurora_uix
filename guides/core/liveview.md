@@ -51,7 +51,7 @@ Overview.Product                      # Parent module (generated)
 - Implements LiveComponent callbacks: `update/2`, `handle_event/3`
 
 The routes of the `.Index` LiveView are described in
-[Getting Started](../introduction/getting_started.md#3-add-routes-to-router).
+[Getting Started](../introduction/getting_started.md#add-routes-to-the-router).
 
 Two guides cover what you can change and what the views react to:
 

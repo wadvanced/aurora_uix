@@ -113,6 +113,8 @@ defmodule Aurora.Uix.RouteHelper do
 
   # The module `unquote(module).Index` names, for a LiveView of any name.
   @spec index_live_module(atom(), Macro.t()) :: Macro.t()
+  # Builds a LiveView module name inside a macro at compile time; no request input.
+  # sobelow_skip ["DOS.ModuleConcat"]
   defp index_live_module(name, module) when is_atom(name) do
     segment = name |> Atom.to_string() |> Macro.camelize()
 

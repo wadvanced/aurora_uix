@@ -9,6 +9,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Index do
     many-to-one location, multi-value labels and an enum grade
   - Declares a product locations index without sortable fields
   - Declares a suppliers index with `sort_disabled?`
+  - Omits the downloadable image in the product form layout
 
   ## Key Constraints
 
@@ -28,6 +29,8 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Index do
   @spec __using__(keyword()) :: Macro.t()
   defmacro __using__(opts) do
     quote do
+      alias Aurora.UixWeb.Test.Mirror.Handlers.Downloader
+
       use Aurora.UixWeb.Test.Mirror, unquote(opts)
 
       mirror_resource :product do
@@ -36,7 +39,13 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Index do
 
         field :image do
           sortable?(true)
-          upload(allow: [accept: ~w(.png)], consume: &Function.identity/1)
+
+          upload(
+            allow: [accept: ~w(.png)],
+            consume: &Function.identity/1,
+            downloadable?: true,
+            download: &Downloader.fetch/1
+          )
         end
 
         field(:status,
@@ -76,11 +85,13 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Index do
           :quantity_at_hand,
           :labels,
           :grade,
-          description: [sortable?: false]
+          {:description, [sortable?: false]},
+          :released_on,
+          :audited_at
         ])
 
         edit_layout :product do
-          stacked([:reference, :name, :description, :status])
+          stacked([:reference, :name, :description, :status, {:image, [omitted: true]}])
         end
 
         index_columns(:product_location, [:reference, :name])

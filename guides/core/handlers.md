@@ -173,6 +173,37 @@ defmodule MyApp.ProductFormHandler do
 end
 ```
 
+`auix_save_entity/2` receives the params the form offers for editing (see
+[Presentation State](resource_metadata.md#presentation-state)). A value posted under another name,
+such as the inputs a custom renderer writes for its own form, is not among them: read it in
+`handle_event/3` before the save, and keep it in an assign. A clause of your own in
+`handle_event/3` or `auix_handle_event/3` runs before the library's, so it also sees an event
+value that is not a map: match the shape it needs, or guard it with `is_map/1`.
+
+```elixir
+defmodule MyApp.InvitationFormHandler do
+  use Aurora.Uix.Templates.Basic.Handlers.FormImpl
+
+  import Aurora.Uix.Templates.Basic.Helpers, only: [assign_auix: 3]
+
+  alias Aurora.Uix.Templates.Basic.Handlers.FormImpl
+
+  @impl Phoenix.LiveComponent
+  # An event value is not always a map: a hook can push any value.
+  def handle_event("save", params, socket) when is_map(params) do
+    contact = Map.get(params, "contact", %{})
+    super("save", params, assign_auix(socket, :contact, contact))
+  end
+
+  def handle_event(event, params, socket), do: super(event, params, socket)
+
+  @impl FormImpl
+  def auix_save_entity(%{assigns: %{auix: auix}} = socket, entity_params) do
+    super(socket, Map.put(entity_params, "recipient", auix.contact))
+  end
+end
+```
+
 ### Show Handler Hook (LiveComponent)
 
 `Aurora.Uix.Templates.Basic.Handlers.ShowComponentImpl` handles the detail view.
@@ -272,7 +303,8 @@ Aurora UIX generates handlers for standard CRUD events. You can extend or overri
 - `"auix_open"` and `"auix_route_back"` - Sent by the Edit and Back actions when the show view is
   embedded as a [reusable component](components.md)
 
-An event that neither your clauses nor the defaults handle raises. When you override
+An event that neither your clauses nor the defaults handle, or a built-in event whose parameters do not
+match, is ignored: the client can send any event, so it never stops the view. When you override
 `auix_handle_event/3`, end it with a clause that calls `super`, so the built-in events keep working.
 
 ### Targeting the Component
@@ -299,7 +331,7 @@ still reaches the Index LiveView and its `auix_handle_event/3`.
 ### Hiding Fields at Runtime
 
 A form or show handler hides fields for one entity by assigning `:fields_to_reject`, a list of field keys. The
-renderer skips them, in any group or section:
+renderer skips them, in any group or section, and a save does not write them:
 
 ```elixir
 defmodule MyApp.ProductFormHandler do

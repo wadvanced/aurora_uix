@@ -20,6 +20,10 @@ defmodule Aurora.Uix.Navigation do
   """
 
   alias Aurora.Uix.Stack
+  alias Plug.Conn.Query
+
+  # What LiveView refuses in a local path; navigating to a path holding one raises.
+  @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r"]
 
   defstruct base_path: nil,
             current_path: nil,
@@ -82,18 +86,17 @@ defmodule Aurora.Uix.Navigation do
     all_paths =
       nav.current_path
       |> String.replace_leading("/", "")
-      |> String.replace_trailing("/edit", "")
-      |> String.replace_trailing("/show", "")
-      |> String.replace_trailing("/show-edit", "")
       |> String.split("/")
       |> Enum.reverse()
 
+    # One action suffix and one record id are dropped, so an id that reads as a suffix stays an id.
     reverse_paths =
       case {live_action, all_paths} do
-        {:edit, [_ | paths]} -> paths
-        {:show, [_ | paths]} -> paths
-        {:show_edit, [_ | paths]} -> paths
+        {:edit, ["edit", _id | paths]} -> paths
+        {:show, ["show", _id | paths]} -> paths
+        {:show_edit, ["show-edit", _id | paths]} -> paths
         {:new, ["new" | paths]} -> paths
+        {action, [_id | paths]} when action in [:edit, :show, :show_edit] -> paths
         {_, paths} -> paths
       end
 
@@ -119,7 +122,7 @@ defmodule Aurora.Uix.Navigation do
   """
   @spec put_current_path(t(), binary() | URI.t() | nil) :: t()
   def put_current_path(%__MODULE__{} = nav, url),
-    do: %{nav | current_path: url |> URI.parse() |> Map.get(:path)}
+    do: %{nav | current_path: url |> URI.parse() |> Map.get(:path) |> normalize_path()}
 
   @doc """
   Replaces the routing stack of a navigation struct.
@@ -153,9 +156,11 @@ defmodule Aurora.Uix.Navigation do
   def path(nav, action, id \\ nil)
   def path(%__MODULE__{uri_path: uri_path}, :index, _id), do: "/#{uri_path}"
   def path(%__MODULE__{uri_path: uri_path}, :new, _id), do: "/#{uri_path}/new"
-  def path(%__MODULE__{uri_path: uri_path}, :show, id), do: "/#{uri_path}/#{id}/show"
-  def path(%__MODULE__{uri_path: uri_path}, :edit, id), do: "/#{uri_path}/#{id}/edit"
-  def path(%__MODULE__{uri_path: uri_path}, :show_edit, id), do: "/#{uri_path}/#{id}/show-edit"
+  def path(%__MODULE__{uri_path: uri_path}, :show, id), do: "/#{uri_path}/#{segment(id)}/show"
+  def path(%__MODULE__{uri_path: uri_path}, :edit, id), do: "/#{uri_path}/#{segment(id)}/edit"
+
+  def path(%__MODULE__{uri_path: uri_path}, :show_edit, id),
+    do: "/#{uri_path}/#{segment(id)}/show-edit"
 
   @doc """
   Moves forward, pushing the current path on the routing stack.
@@ -198,7 +203,7 @@ defmodule Aurora.Uix.Navigation do
   @spec back(t()) :: {t(), route()}
   def back(%__MODULE__{} = nav) do
     current_path = nav.current_path || ""
-    fallback_route = determine_fallback_path(current_path)
+    fallback_route = current_path |> determine_fallback_path() |> index_when_empty(nav)
     {stack, popped_route} = Stack.pop(nav.stack, fallback_route)
 
     %{type: type, path: path} =
@@ -208,13 +213,16 @@ defmodule Aurora.Uix.Navigation do
   end
 
   @doc """
-  Moves back to the edit path of a record, under the path the user came from.
+  Moves back to the edit path of a record.
 
-  Pops the origin entry of the stack and goes back to `<origin path>/<id>/edit`.
+  Goes to the record's edit path under `uri_path`, dropping the origin entry of the stack when it
+  is that resource's index. Without a `uri_path` it pops the origin and goes to
+  `<origin path>/<id>/edit`.
 
   ## Parameters
 
-  - `nav` (t()) - The navigation struct; its stack must not be empty.
+  - `nav` (t()) - The navigation struct. Without a `uri_path` and with an empty stack, which a
+    crafted URL can leave, it goes back as `back/1` does.
   - `id` (term()) - The record id.
 
   ## Returns
@@ -223,6 +231,24 @@ defmodule Aurora.Uix.Navigation do
   edit path.
   """
   @spec back_to_edit(t(), term()) :: {t(), route()}
+  def back_to_edit(%__MODULE__{uri_path: uri_path} = nav, id)
+      when is_binary(uri_path) and uri_path != "" do
+    # The origin is dropped when it is this resource's index, which the edit path falls back to
+    # by itself. Any other origin, such as the form of a parent, stays the way back.
+    stack =
+      with %Stack{values: [_origin | _rest]} = stack <- nav.stack,
+           {popped, %{path: origin_path}} <- Stack.pop!(stack),
+           true <- origin_path |> URI.parse() |> Map.get(:path) == path(nav, :index) do
+        popped
+      else
+        _keep -> nav.stack
+      end
+
+    back(%{nav | stack: Stack.push(stack, %{type: :navigate, path: path(nav, :edit, id)})})
+  end
+
+  def back_to_edit(%__MODULE__{stack: %Stack{values: []}} = nav, _id), do: back(nav)
+
   def back_to_edit(%__MODULE__{} = nav, id) do
     {stack, origin} = Stack.pop!(nav.stack)
 
@@ -231,7 +257,7 @@ defmodule Aurora.Uix.Navigation do
       |> Map.get(:path)
       |> URI.parse()
       |> Map.get(:path)
-      |> then(&"#{&1}/#{id}/edit")
+      |> then(&normalize_path("#{&1}/#{segment(id)}/edit"))
 
     back(%{nav | stack: Stack.push(stack, %{type: :navigate, path: edit_path})})
   end
@@ -258,7 +284,8 @@ defmodule Aurora.Uix.Navigation do
   end
 
   @doc """
-  Decodes a routing stack string back into a stack. Raises on a malformed value.
+  Decodes a routing stack string back into a stack. A malformed value yields an empty stack, and an
+  entry whose path is not local is dropped.
 
   ## Parameters
 
@@ -270,16 +297,112 @@ defmodule Aurora.Uix.Navigation do
   """
   @spec decode_stack(binary()) :: Stack.t()
   def decode_stack(encoded) do
-    encoded
-    |> Base.decode64!()
-    |> :zlib.uncompress()
-    |> Jason.decode!()
-    |> Map.get("values", [])
-    |> Enum.map(&%{path: &1["path"], type: String.to_existing_atom(&1["type"])})
-    |> Stack.new()
+    with {:ok, compressed} <- decode64(encoded),
+         {:ok, json} <- inflate(compressed),
+         {:ok, %{"values" => values}} when is_list(values) <- Jason.decode(json) do
+      # Entries come from the client: anything but an object with a text path and type is dropped.
+      for %{"path" => path, "type" => type} <- values,
+          is_binary(path) and is_binary(type),
+          route = %{path: path, type: stack_type(type)},
+          route.type != nil and local_path?(path) do
+        route
+      end
+      |> Stack.new()
+    else
+      _malformed -> Stack.new([])
+    end
   end
 
+  @doc """
+  Tells whether `path` stays on this site: it starts with one `/`, is not protocol-relative, and
+  holds none of the characters LiveView refuses in a local path (a backslash, a tab after a `/`,
+  `/%09`, a carriage return or a line feed), and its path and query decode as LiveView reads them:
+  the query is what follows the first `?` or `#`. A path sent by the client is checked with it
+  before the view navigates there.
+
+  ## Parameters
+
+  - `path` (term()) - The path to check.
+
+  ## Returns
+
+  boolean() - `true` for a local path such as `/products/1/show`.
+  """
+  @spec local_path?(term()) :: boolean()
+  def local_path?("//" <> _rest), do: false
+
+  def local_path?("/" <> _rest = path),
+    do: not String.contains?(path, @unsafe_path_parts) and decodable?(path)
+
+  def local_path?(_path), do: false
+
   # PRIVATE
+
+  # LiveView decodes the path and the query of a route it follows, and raises on an escape that is
+  # malformed or not UTF-8, such as `?x=%FF`.
+  @spec decodable?(binary()) :: boolean()
+  defp decodable?(path) do
+    # LiveView splits a patch at every `?` and `#`, and decodes the second part as the query.
+    {route_path, query} =
+      case :binary.split(path, ["?", "#"], [:global]) do
+        [route_path] -> {route_path, nil}
+        [route_path, query | _rest] -> {route_path, query}
+      end
+
+    _params = if query, do: Query.decode(query), else: %{}
+
+    route_path
+    |> URI.decode()
+    |> String.valid?()
+  rescue
+    _malformed in [ArgumentError, Plug.Conn.InvalidQueryError, URI.Error] -> false
+  end
+
+  # A routing stack arrives in a client-controlled query parameter, so its decompression is bounded:
+  # a crafted value cannot expand without limit, and any malformed value yields an empty stack rather
+  # than raising.
+  @max_decoded_bytes 64 * 1024
+
+  @spec decode64(binary()) :: {:ok, binary()} | :error
+  defp decode64(encoded) when is_binary(encoded), do: Base.decode64(encoded)
+  defp decode64(_encoded), do: :error
+
+  @spec stack_type(term()) :: :navigate | :patch | nil
+  defp stack_type("navigate"), do: :navigate
+  defp stack_type("patch"), do: :patch
+  defp stack_type(_other), do: nil
+
+  @spec inflate(binary()) :: {:ok, binary()} | :error
+  defp inflate(compressed) do
+    z = :zlib.open()
+
+    try do
+      :zlib.inflateInit(z)
+      {:ok, inflate_loop(z, :zlib.safeInflate(z, compressed), [])}
+    rescue
+      _error -> :error
+    catch
+      :too_large -> :error
+    after
+      :zlib.close(z)
+    end
+  end
+
+  @spec inflate_loop(:zlib.zstream(), {:continue | :finished, iodata()}, iodata()) :: binary()
+  defp inflate_loop(z, {:continue, output}, acc) do
+    inflate_loop(z, :zlib.safeInflate(z, []), accumulate(acc, output))
+  end
+
+  defp inflate_loop(_z, {:finished, output}, acc) do
+    acc |> accumulate(output) |> IO.iodata_to_binary()
+  end
+
+  @spec accumulate(iodata(), iodata()) :: iodata()
+  defp accumulate(acc, output) do
+    acc = [acc | output]
+    if IO.iodata_length(acc) > @max_decoded_bytes, do: throw(:too_large)
+    acc
+  end
 
   @spec put_uri_path(t(), binary()) :: t()
   defp put_uri_path(nav, uri_path),
@@ -292,12 +415,39 @@ defmodule Aurora.Uix.Navigation do
   # Builds a complete path with routing stack encoded as a query parameter
   @spec route_path_with_stack(binary(), Stack.t()) :: binary()
   defp route_path_with_stack(path, routing_stack) do
+    # The query goes before a fragment.
+    {path, fragment} =
+      case String.split(path, "#", parts: 2) do
+        [path, fragment] -> {path, "#" <> fragment}
+        [path] -> {path, ""}
+      end
+
     query_parameter_separator = if String.contains?(path, "?"), do: "&", else: "?"
 
     routing_stack
     |> encode_stack()
-    |> then(&"#{path}#{query_parameter_separator}routing_stack=#{&1}")
+    |> then(&"#{path}#{query_parameter_separator}routing_stack=#{&1}#{fragment}")
   end
+
+  # A record id is one path segment: the characters that would end it are escaped.
+  @spec segment(term()) :: binary()
+  defp segment(id), do: id |> to_string() |> URI.encode(&URI.char_unreserved?/1)
+
+  # The router serves a path whatever its empty segments, such as a leading `//` or a trailing
+  # `/`; the views build theirs without them, and LiveView refuses to navigate to one with them.
+  @spec normalize_path(binary() | nil) :: binary() | nil
+  defp normalize_path(path) when is_binary(path),
+    do: "/" <> (path |> String.split("/", trim: true) |> Enum.join("/"))
+
+  defp normalize_path(path), do: path
+
+  # A form's navigation has no current path to fall back from: it falls back to the index.
+  @spec index_when_empty(route(), t()) :: route()
+  defp index_when_empty(%{path: ""} = route, %__MODULE__{uri_path: uri_path} = nav)
+       when is_binary(uri_path),
+       do: %{route | path: path(nav, :index)}
+
+  defp index_when_empty(route, _nav), do: route
 
   @spec determine_fallback_path(binary()) :: route()
   defp determine_fallback_path(current_path) do

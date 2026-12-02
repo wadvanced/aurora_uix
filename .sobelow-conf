@@ -1,0 +1,10 @@
+[
+  verbose: true,
+  private: true,
+  skip: true,
+  router: "lib/aurora_uix_web/router.ex",
+  exit: "low",
+  format: "txt",
+  ignore: [],
+  ignore_files: []
+]

@@ -99,10 +99,15 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.ManyToOne do
          %{auix: %{layout_tree: %Node.Field{key: key}, form: form, layout_type: :form}} = assigns
        ) do
     assigns
-    |> put_in([:auix, :entity], %{key => form[key].value})
+    |> put_in([:auix, :entity], %{key => related_record(form[key].value)})
     |> put_in([:auix, :layout_type], :show)
     |> parse_many_to_one_value()
   end
+
+  # The form holds the related record, or whatever the client submitted under its name.
+  @spec related_record(term()) :: map() | nil
+  defp related_record(value) when is_map(value), do: value
+  defp related_record(_value), do: nil
 
   # Resolves the last field of the path and makes it the node to render.
   @spec set_many_to_one_resource(map()) :: map()

@@ -54,6 +54,7 @@ defmodule Aurora.Uix.Helpers.Common do
   atom() | nil - The atom if conversion is successful, otherwise nil.
   """
   @spec safe_atom(term() | nil) :: atom() | nil
+  # sobelow_skip ["DOS.StringToAtom"]
   def safe_atom(name) when is_binary(name), do: String.to_atom(name)
   def safe_atom(name) when is_atom(name), do: name
   def safe_atom(_name), do: nil

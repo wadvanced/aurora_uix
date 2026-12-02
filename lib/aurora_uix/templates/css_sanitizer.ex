@@ -386,6 +386,8 @@ defmodule Aurora.Uix.Templates.CssSanitizer do
 
   # Helper function for regex-based property allowlist matching
   @spec allowed?(binary(), binary()) :: boolean()
+  # Matcher comes from the module's constant allowlist, not request input.
+  # sobelow_skip ["DOS.Regex"]
   defp allowed?(matcher, property_name) do
     matcher
     |> Regex.compile!()

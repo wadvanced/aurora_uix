@@ -151,6 +151,11 @@ defmodule Aurora.Uix.Test.MirrorAsh.Product do
       primary? true
       pagination required?: false, offset?: true
     end
+
+    read :read_active do
+      filter expr(inactive == false)
+      pagination required?: false, offset?: true
+    end
   end
 
   calculations do

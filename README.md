@@ -94,7 +94,7 @@ defmodule MyAppWeb.Products do
 end
 ```
 
-Once [routed](./guides/introduction/getting_started.md#3-add-routes-to-router), it gives you a
+Once [routed](./guides/introduction/getting_started.md#add-routes-to-the-router), it gives you a
 product list, a show view and the forms to create and edit. The Overview has a
 [fuller example](./guides/overview/overview.md#complete-example) with sections and associations.
 
@@ -131,7 +131,7 @@ Complete documentation is available in the [guides](./guides/overview/overview.m
 - **[Resource Metadata](./guides/core/resource_metadata.md)** — Field configuration and validation
 - **[Layout System](./guides/core/layouts.md)** — Layout DSL and composition
 - **[Reusable Components](./guides/core/components.md)** — Embed the index, form and show components in your own LiveViews
-- **[Organizing Modules](./guides/core/organizing_modules.md)** — Share metadata and layouts, and reuse generated modules
+- **[Reusing Resource Metadata and Layouts](./guides/core/organizing_modules.md)** — Declare resources once, share layouts and reuse generated modules
 - **[LiveView Integration](./guides/core/liveview.md)** — Generated modules, streams and navigation
 - **[Handlers and Events](./guides/core/handlers.md)** — Event handling and business logic
 - **[Live Updates](./guides/core/live_updates.md)** — Lists that refresh when data changes

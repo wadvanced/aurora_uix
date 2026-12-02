@@ -1,5 +1,14 @@
 # Reusable Components
 
+Aurora UIX generates a routed LiveView for each resource: it lists, shows, creates and edits records
+on pages of its own. The same views come as LiveComponents too, so you can put a product list, a
+record form or a detail view on any page you write: a dashboard that shows the low-stock products
+beside the open orders, a tab of an admin page, a form inside your own modal. A component brings its
+filters, sort, pagination, selection and live updates with it. It never navigates: it tells the page
+that hosts it what the user asked for, such as opening a record or finishing a save, and that page
+decides what happens next. You can generate the components alone, or together with the routed
+LiveView.
+
 `auix_create_ui` generates three LiveComponents for each resource, and one LiveView:
 
 | Module | Kind | Role |
@@ -50,7 +59,7 @@ The page above embeds the index components of two resources side by side.
 | `id` | all | Required. DOM ids, stream names, form ids and event targets derive from it |
 | `resource` | all | A resource of the LiveView that renders the component, an atom. Defaults to the resource the module was generated for; see [Naming and reusing generated modules](organizing_modules.md#naming-and-reusing-generated-modules) |
 | `entity` | form, show | The record to render |
-| `entity_id` | form, show | The id of the record; the component loads it. Use it instead of `entity` |
+| `entity_id` | form, show | The id of the record; the component loads it within the `where` its index lists with (the index layout's, or else the resource's), and raises when it finds none. Use it instead of `entity` |
 | `action` | form, show | `:new`, `:edit`, `:show` or `:show_edit` |
 | `where`, `order_by` | index | The scope of the list |
 | `page` | index | The page to display. Defaults to the first |
@@ -69,8 +78,8 @@ A component reports to its parent with a message `{Aurora.Uix, component_id, int
 | Intent | Sent when |
 |---|---|
 | `{:saved, entity}` | The form saved a record |
-| `{:closed}` | The form or the show view closed |
-| `{:open, action, id}` | The user asked to open a record; `action` is `:show`, `:edit` or `:new` |
+| `{:closed}` | The form or the show view closed. A form also reports it, after `{:saved, entity}`, when the record it saved no longer matches the `where` its index lists with |
+| `{:open, action, id}` | The user asked to open a record; `action` is `:show`, `:edit` or `:new`. The index reports only a record its list can reach, and the show view reports the record it shows |
 | `{:page, page}` | The index moved to another page |
 | `{:deleted, ids}` | The index deleted records. A refused row delete sends nothing and shows the flash "Item could not be deleted" |
 

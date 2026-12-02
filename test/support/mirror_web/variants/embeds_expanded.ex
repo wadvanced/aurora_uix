@@ -8,6 +8,8 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
   - Declares the contacts as expanded in the layouts only: a boolean in the form layout and a
     function of the assigns in the show layout
   - Replaces the add and remove entry icons of the contacts
+  - Places the packaging, and shows the packaging notes and the contact names read-only in their
+    embed layouts; the packaging layout has two sections
 
   ## Key Constraints
 
@@ -17,6 +19,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
   """
 
   alias Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded
+  alias Aurora.UixWeb.Test.Mirror.Variants.Renderers, as: RenderersVariant
 
   @doc """
   Declares the variant's resources and UI in the caller.
@@ -32,7 +35,11 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
     quote do
       use Aurora.UixWeb.Test.Mirror, unquote(opts)
 
-      mirror_resource(:product)
+      # The packaging has a renderer the layouts share, which leaves each one to the default
+      # renderer.
+      mirror_resource :product do
+        field(:packaging, renderer: &RenderersVariant.shared_default/1)
+      end
 
       auix_create_ui do
         edit_layout :product do
@@ -40,6 +47,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
             :reference,
             :name,
             :quantity_initial,
+            :packaging,
             contacts: [
               expanded: true,
               action_icons: [
@@ -52,6 +60,22 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
 
         show_layout :product do
           stacked([:reference, :name, contacts: [expanded: &EmbedsExpanded.always_expanded/1]])
+        end
+
+        edit_layout :product__packaging do
+          sections do
+            section "Packing" do
+              inline([:material])
+            end
+
+            section "Handling" do
+              inline([:fragile, {:notes, [readonly: true]}])
+            end
+          end
+        end
+
+        edit_layout :product__contacts do
+          inline([:email, {:name, [readonly: true]}])
         end
       end
     end

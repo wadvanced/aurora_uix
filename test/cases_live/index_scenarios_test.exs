@@ -1,9 +1,13 @@
 defmodule Aurora.UixWeb.Test.IndexScenariosTest do
   use Aurora.UixWeb.Test.UICase, :scenario_case
 
+  import ExUnit.CaptureLog
   import Phoenix.Component, only: [sigil_H: 2]
 
   alias Aurora.Uix.Action
+  alias Aurora.Uix.Integration.Crud
+  alias Aurora.Uix.Integration.Ctx.Crud, as: CtxCrud
+  alias Aurora.Uix.Integration.Ctx.CrudSpec, as: CtxCrudSpec
   alias Aurora.Uix.Layout.Options.Index
   alias Aurora.Uix.Repo
   alias Aurora.Uix.Selection
@@ -450,7 +454,99 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
 
       assert submitted_row_count(view, backend) == 0
       assert has_element?(view, "div.auix-items-table-empty")
+
+      # The field and the condition come from the client: a field the index does not offer as a
+      # filter, or a condition the field does not offer, is ignored.
+      hidden = Repo.get_by!(MirrorCtx.Product, reference: "item_group_3d-1")
+      view = mount_filters(conn, backend)
+      set_filter_change(view, :filter_from, :id, hidden.id)
+
+      assert submitted_row_count(view, backend) == 27
+
+      view = mount_filters(conn, backend)
+      set_filter_change(view, :filter_condition, :name, :ilike)
+      set_filter_change(view, :filter_from, :name, "Item group_3d%")
+
+      assert has_element?(
+               view,
+               "select[name='filter_condition__name'] option[selected][value='contains']"
+             )
+
+      assert submitted_row_count(view, backend) == 0
+
+      # A filter value must be text, and one that does not fit its column matches nothing.
+      view = mount_filters(conn, backend)
+
+      render_change(view, "index-layout-change", %{
+        "_target" => ["filter_from__name"],
+        "filter_from__name" => %{"a" => "b"}
+      })
+
+      set_filter_change(view, :filter_condition, :name, :in)
+
+      render_change(view, "index-layout-change", %{
+        "_target" => ["filter_from__name"],
+        "filter_from__name" => ["a", "b"]
+      })
+
+      assert submitted_row_count(view, backend) == 27
+
+      view = mount_filters(conn, backend)
+      set_filter_change(view, :filter_condition, :quantity_at_hand, :gt)
+      set_filter_change(view, :filter_from, :quantity_at_hand, "not a number")
+
+      # The warning names the value and its field, without the query.
+      log =
+        with_warning_level(fn ->
+          capture_log(fn -> assert submitted_row_count(view, backend) == 0 end)
+        end)
+
+      assert log =~ ~s(the value "not a number" does not fit :quantity_at_hand)
+      refute log =~ "Ecto.Query"
+      refute log =~ "from p0"
+
+      # A list value, which only a configured `where` can hold, is named with its field too.
+      %{socket: %{assigns: %{auix: %{list_function: list_function}}}} = :sys.get_state(view.pid)
+
+      log =
+        with_warning_level(fn ->
+          capture_log(fn ->
+            assert [] ==
+                     list_function
+                     |> Crud.apply_list_function(where: [{:id, :in, ["not-a-uuid", "other"]}])
+                     |> list_entries()
+          end)
+        end)
+
+      assert log =~ ~s(the value ["not-a-uuid", "other"] does not fit :id)
+
+      # A date no date input sends, with a year the database does not store, is not applied.
+      view = mount_filters(conn, backend)
+
+      for {field, value} <- [
+            {:released_on, "-9999-01-01"},
+            {:released_on, "99999-01-01"},
+            {:audited_at, "-9999-01-01T00:00"},
+            {:audited_at, "0000-01-01T00:00"}
+          ] do
+        set_filter_change(view, :filter_condition, field, :gt)
+        set_filter_change(view, :filter_from, field, value)
+        assert submitted_row_count(view, backend) == 27, "#{field} #{value}"
+      end
+
+      # After a read that finds nothing, selecting the page and changing page read nothing more.
+      view = mount_filters(conn, backend)
+      set_filter_change(view, :filter_condition, :quantity_at_hand, :gt)
+      set_filter_change(view, :filter_from, :quantity_at_hand, "3000000000")
+      capture_log(fn -> assert submitted_row_count(view, backend) == 0 end)
+
+      render_change(view, "index-layout-change", %{"_target" => ["selected_in_page__"]})
+      render_click(view, "pagination_to_page", %{"page" => "2"})
+      render_click(view, "pagination_next", %{})
+      assert count(view, "#{table(backend, "index", "products")} tr") == 0
     end)
+
+    check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it()
   end
 
   test "a layout where narrows with the submitted filters", %{conn: conn} do
@@ -524,6 +620,58 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
              |> String.starts_with?(mirror_path(backend, "index-where", "products", "?"))
 
       assert count(view, "#{t} tr") == 2
+
+      index_path = mirror_path(backend, "index-where", "products")
+      outside = Repo.get_by!(MirrorCtx.Product, reference: "item_group_1a-1")
+      inside = Repo.get_by!(MirrorCtx.Product, reference: "item_group_2b-1")
+
+      # A record the layout `where` leaves out does not open by URL.
+      for action <- ["show", "edit", "show-edit"] do
+        assert {:error,
+                {:live_redirect, %{to: ^index_path, flash: %{"error" => "Item not found"}}}} =
+                 live(
+                   conn,
+                   mirror_path(backend, "index-where", "products", "/#{outside.id}/#{action}")
+                 )
+      end
+
+      # Nor is it deleted, by its row event or through the selection.
+      {:ok, view, _html} = live(conn, index_path)
+
+      render_click(view, "delete", %{"id" => to_string(outside.id)})
+      assert Repo.get(MirrorCtx.Product, outside.id)
+
+      render_change(view, "index-layout-change", %{"_target" => ["selected_check__#{outside.id}"]})
+
+      render_click(view, "selected-delete_all", %{})
+      render_async(view, 1000)
+      assert Repo.get(MirrorCtx.Product, outside.id)
+
+      # A record in the list opens and deletes.
+      assert {:ok, _show_view, _html} =
+               live(conn, mirror_path(backend, "index-where", "products", "/#{inside.id}/show"))
+
+      render_click(view, "delete", %{"id" => to_string(inside.id)})
+      refute Repo.get(MirrorCtx.Product, inside.id)
+
+      # The list function leaves an inactive record out, but only the `where` bounds what the
+      # get function opens.
+      inactive =
+        MirrorCtx.Product
+        |> Repo.get_by!(reference: "item_group_2b-2")
+        |> Ecto.Changeset.change(inactive: true)
+        |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, index_path)
+      refute has_element?(view, "#{t} tr[id*='#{inactive.id}']")
+
+      assert {:ok, show_view, _html} =
+               live(
+                 conn,
+                 mirror_path(backend, "index-where", "products", "/#{inactive.id}/show")
+               )
+
+      assert has_element?(show_view, "#auix-product-show-modal")
     end)
   end
 
@@ -578,7 +726,12 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
       refute has_element?(view, ".auix-pagination-container")
       assert has_element?(view, ".auix-items-table-container")
     end)
+
+    check_an_event_the_index_does_not_expect_or_a_malformed_one_l(conn)
   end
+
+  # Ecto only: the Ecto CRUD module turns these database errors into no record itself. The Ash data
+  # layer reports them as errors of its own, which the Ash CRUD module handles.
 
   test "the index list handles only its own events" do
     assert IndexList.events() == [
@@ -595,7 +748,17 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
 
     socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, auix: %{}}}
 
-    assert_raise FunctionClauseError, fn -> IndexList.handle_event("delete", %{}, socket) end
+    # Any other event, or a list event whose parameters do not match, changes nothing.
+    assert {:noreply, ^socket} = IndexList.handle_event("delete", %{}, socket)
+    assert {:noreply, ^socket} = IndexList.handle_event("index-sort", %{}, socket)
+    assert {:noreply, ^socket} = IndexList.handle_event("selected-toggle_all", "x", socket)
+
+    # A toggle-all reads every page: while one runs, another is not started.
+    running =
+      put_in(socket.assigns.auix[:selection], %Aurora.Uix.Selection{toggle_all_mode: :check})
+
+    assert {:noreply, ^running} =
+             IndexList.handle_event("selected-toggle_all", %{"state" => "true"}, running)
   end
 
   test "infinite scroll loads the first batch without a pages bar", %{conn: conn} do
@@ -660,6 +823,16 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
       {:ok, view, _html} = live(conn, mirror_path(backend, "index", "products"))
 
       assert view |> selected_states() |> Enum.all?(&(!&1))
+
+      # A delete that finishes while a toggle-all still reads the pages leaves it the one
+      # running, so the client cannot start a second one.
+      %{socket: socket} = :sys.get_state(view.pid)
+
+      running =
+        put_in(socket.assigns.auix[:selection], %Aurora.Uix.Selection{toggle_all_mode: :check})
+
+      assert {:noreply, %{assigns: %{auix: %{selection: %{toggle_all_mode: :check}}}}} =
+               IndexList.handle_async(:auix_selection_delete_all, {:ok, []}, running)
 
       view |> element("button[name='auix-selected_check_all-product']") |> render_click()
       render_async(view, 1000)
@@ -1001,6 +1174,22 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
                  "Replaced filter action"
                ]
       end
+
+      # A removed delete action also refuses its event, which a client can still send.
+      kept = 1 |> create_sample_products(:low) |> Map.fetch!("id_low-1")
+      {:ok, view, _html} = live(conn, mirror_path(backend, "hooks-index", "products"))
+
+      assert has_element?(view, "tr[id^='products-']", "item_low-1")
+      refute has_element?(view, "a[name='auix-delete-product']")
+      refute has_element?(view, "button[title='Delete selected']")
+
+      render_click(view, "delete", %{"id" => to_string(kept.id)})
+      assert Repo.get(MirrorCtx.Product, kept.id)
+
+      render_change(view, "index-layout-change", %{"_target" => ["selected_check__#{kept.id}"]})
+      render_click(view, "selected-delete_all", %{})
+      render_async(view, 1000)
+      assert Repo.get(MirrorCtx.Product, kept.id)
     end)
   end
 
@@ -1258,6 +1447,22 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
     count(view, "#{table(backend, "index", "products")} tr")
   end
 
+  @spec with_warning_level((-> term())) :: term()
+  defp with_warning_level(fun) do
+    level = Logger.level()
+    Logger.configure(level: :warning)
+
+    try do
+      fun.()
+    after
+      Logger.configure(level: level)
+    end
+  end
+
+  @spec list_entries(map() | list()) :: list()
+  defp list_entries(%{entries: entries}), do: entries
+  defp list_entries(entries) when is_list(entries), do: entries
+
   @spec mount_where_filters(Plug.Conn.t(), map()) :: View.t()
   defp mount_where_filters(conn, backend) do
     {:ok, view, _html} = live(conn, mirror_path(backend, "index-where", "products"))
@@ -1293,4 +1498,99 @@ defmodule Aurora.UixWeb.Test.IndexScenariosTest do
   @spec select_row(View.t(), binary()) :: binary()
   defp select_row(view, id),
     do: render_change(view, "index-layout-change", %{"_target" => ["selected_check__#{id}"]})
+
+  # Part of "the pages bar pages through the rows".
+  @spec check_an_event_the_index_does_not_expect_or_a_malformed_one_l(Plug.Conn.t()) :: term()
+  defp check_an_event_the_index_does_not_expect_or_a_malformed_one_l(conn) do
+    each_backend(fn backend ->
+      create_sample_products(5, :test)
+      path = mirror_path(backend, "index", "products")
+      {:ok, view, _html} = live(conn, path)
+
+      for {event, params} <- [
+            {"no_such_event", %{}},
+            {"delete", %{}},
+            {"delete", %{"id" => "abc"}},
+            {"delete", %{"id" => %{"a" => "1"}}},
+            {"delete", %{"id" => ["x"]}},
+            {"auix_route_forward", %{}},
+            {"auix_route_forward", %{"route_type" => "replace", "route_path" => "/x"}},
+            {"index-sort", %{}},
+            {"read_indexed_entry", %{"page" => "1", "index" => %{}}},
+            {"read_indexed_entry", %{"page" => "1"}},
+            {"pagination_next", %{"pagination_disabled?" => true, "items_per_page" => "abc"}},
+            {"pagination_previous", %{"pagination_disabled?" => true, "items_per_page" => 0}},
+            {"selected-toggle_all", %{"state" => %{}}},
+            {"delete", %{"id" => nil}},
+            # The "-" condition of a boolean field filters nothing, whatever value comes with it.
+            {"index-layout-change",
+             %{"_target" => ["filter_condition__inactive"], "filter_condition__inactive" => ""}},
+            {"index-layout-change",
+             %{"_target" => ["filter_from__inactive"], "filter_from__inactive" => "x"}},
+            {"filters-submit", %{}}
+          ] do
+        assert is_binary(render_click(view, event, params)), "#{event} #{inspect(params)}"
+      end
+
+      assert count(view, "#{table(backend, "index", "products")} tr") == 5
+
+      # A hook can push an event value that is not a map.
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, auix: %{}}}
+
+      for event <- ["pagination_next", "pagination_previous", "selected-toggle_all", "x"] do
+        assert {:noreply, ^socket} = view.module.handle_event(event, "x", socket)
+      end
+
+      # The infinite-scroll page size comes from the layout, not from the client.
+      render_click(view, "pagination_next", %{
+        "pagination_disabled?" => true,
+        "items_per_page" => 100_000
+      })
+
+      assert count(view, "#{table(backend, "index", "products")} tr") <= 5
+
+      # A record route takes no pagination event.
+      %{"id_one-1" => product} = create_sample_products(1, :one)
+      {:ok, show, _html} = live(conn, "#{path}/#{product.id}/show")
+      assert is_binary(render_click(show, "pagination_next", %{"pagination_disabled?" => true}))
+
+      # An id that does not cast to the key names no record, on both backends.
+      assert {:error, {:live_redirect, %{to: ^path, flash: %{"error" => "Item not found"}}}} =
+               live(conn, "#{path}/abc/show")
+    end)
+  end
+
+  # Part of "the filter bar filters by each condition".
+  @spec check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it() :: term()
+  defp check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it do
+    create_sample_products(1, :test, %{units_per_box: 3})
+    get = %CtxCrudSpec{function_spec: &MirrorCtx.get_product/2}
+    list = %CtxCrudSpec{function_spec: &MirrorCtx.list_products/1}
+
+    assert CtxCrud.get(get, nil, []) == nil
+
+    log =
+      with_warning_level(fn ->
+        capture_log(fn ->
+          # Beyond the integer column's range, and a NUL the text column refuses.
+          assert CtxCrud.list(list, where: [{:units_per_box, :eq, 3_000_000_000}]) == []
+          assert CtxCrud.list(list, where: [{:name, :eq, "a" <> <<0>> <> "b"}]) == []
+          # A text condition, as the filter bar's `contains` builds it, on binary data.
+          assert CtxCrud.list(list, where: [{:image, :ilike, "%a%"}]) == []
+        end)
+      end)
+
+    assert log =~ "a value or a condition does not fit its column"
+    refute log =~ "3000000000"
+
+    # A read that came back empty has no query to read another page with.
+    empty = CtxCrud.list(list, paginate: %{page: 1, per_page: 10}, where: [{:name, :eq, <<0>>}])
+    assert %{entries: [], pages_count: 0} = empty
+    assert CtxCrud.to_page(list, empty, 2) == empty
+
+    # Any other error of the query itself still raises.
+    assert_raise Postgrex.Error, fn ->
+      CtxCrud.list(list, where: [{:released_on, :gt, Date.new!(-9999, 1, 1)}])
+    end
+  end
 end

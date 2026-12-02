@@ -33,6 +33,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   alias Aurora.Ctx.Pagination
   alias Aurora.Uix.Event
   alias Aurora.Uix.Events
+  alias Aurora.Uix.Integration.Connector
+  alias Aurora.Uix.Layout.Node
   alias Aurora.Uix.Navigation
   alias Aurora.Uix.Templates.Basic.Actions.Index, as: IndexActions
   alias Aurora.Uix.Templates.Basic.Handlers.FormImpl
@@ -40,6 +42,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   alias Aurora.Uix.Templates.Basic.Handlers.IndexList
   alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
   alias Aurora.Uix.Templates.Basic.Renderer
+  alias Aurora.Uix.Templates.Basic.Renderers.OneToMany
 
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
@@ -179,7 +182,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
       @doc false
       @impl LiveView
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
       def handle_event(event, params, socket), do: auix_handle_event(event, params, socket)
 
       @doc false
@@ -302,36 +305,59 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   ## Returns
   `{:noreply, Socket.t()}` - Updated socket after event handling.
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+  @spec auix_handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+
+  # A one-to-many child is deleted through `auix_delete_child` below. A legacy `"delete"` that still
+  # carries `get_function`/`delete_function` is ignored: those references are never read from the
+  # client, and the event must not fall through to the row-delete clause and remove a record by id.
+  def auix_handle_event("delete", %{"get_function" => _}, socket), do: {:noreply, socket}
+  def auix_handle_event("delete", %{"delete_function" => _}, socket), do: {:noreply, socket}
+
+  # Deletes a child of the one-to-many list open in the form. The child resource and its CRUD
+  # functions are resolved from the server's own configuration, never from the client, and the
+  # record is deleted only when that list can reach it: it belongs to the parent being edited and
+  # matches the list's `where`.
   def auix_handle_event(
-        "delete",
-        %{
-          "id" => id,
-          "get_function" => get_function_string,
-          "delete_function" => delete_function_string
-        },
-        %{assigns: %{auix: %{navigation: nav}}} = socket
-      ) do
-    {get_function, _} = Code.eval_string(get_function_string)
-    {delete_function, _} = Code.eval_string(delete_function_string)
-
-    get_opts = backend_socket_opts(socket, get_function)
-    delete_opts = backend_socket_opts(socket, delete_function)
-
+        "auix_delete_child",
+        %{"id" => id, "association" => association},
+        %{assigns: %{live_action: action, auix: %{entity: parent, navigation: nav} = auix}} =
+          socket
+      )
+      when action in [:edit, :show_edit] and parent != nil and is_binary(association) do
     socket =
-      with %{} = entity <- apply_get_function(get_function, id, get_opts),
-           {:ok, _changeset} <- apply_delete_function(delete_function, entity, delete_opts) do
-        publish_child_deleted(entity)
+      with %{data: %{resource: child_resource}} = field <-
+             find_one_to_many_field(auix, association),
+           layout_field = one_to_many_layout_field(auix, field),
+           true <- child_row_delete?(layout_field),
+           [_ | _] = rows_where <- one_to_many_rows_where(layout_field, parent, field, auix),
+           %{
+             get_function: %Connector{} = get_fun,
+             delete_function: %Connector{} = delete_fun,
+             list_function: %Connector{} = list_fun,
+             primary_key: child_primary_key
+           } <- child_parsed_opts(auix, child_resource),
+           get_opts = backend_socket_opts(socket, get_fun),
+           child = apply_get_function(get_fun, id, get_opts),
+           scope = %{list_function: list_fun, primary_key: child_primary_key, where: rows_where},
+           true <- IndexList.reachable?(child, scope, backend_socket_opts(socket, list_fun)),
+           delete_opts = backend_socket_opts(socket, delete_fun),
+           {:ok, _deleted} <- apply_delete_function(delete_fun, child, delete_opts) do
+        publish_child_deleted(child)
 
         socket
         |> put_flash(:info, dt("Item deleted successfully"))
-        |> push_patch(to: nav.current_path)
+        |> patch_or_navigate(nav.current_path)
       else
         _ -> socket
       end
 
     {:noreply, socket}
   end
+
+  def auix_handle_event("auix_delete_child", _params, socket), do: {:noreply, socket}
 
   def auix_handle_event(
         "delete",
@@ -349,7 +375,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"route_type" => "navigate", "route_path" => path},
         socket
       ) do
-    {:noreply, auix_route_forward(socket, to: path)}
+    if Navigation.local_path?(path),
+      do: {:noreply, auix_route_forward(socket, to: path)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event(
@@ -357,7 +385,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"route_type" => "patch", "route_path" => path},
         socket
       ) do
-    {:noreply, auix_route_forward(socket, patch: path)}
+    if Navigation.local_path?(path),
+      do: {:noreply, auix_route_forward(socket, patch: path)},
+      else: {:noreply, socket}
   end
 
   def auix_handle_event("auix_route_back", _params, socket) do
@@ -375,7 +405,14 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"page" => page},
         %{assigns: %{auix: %{pagination: %Pagination{}, navigation: nav}}} = socket
       ) do
-    {:noreply, auix_route_forward(socket, patch: "#{Navigation.path(nav, :index)}?page=#{page}")}
+    case IndexList.page_number(page) do
+      nil ->
+        {:noreply, socket}
+
+      page ->
+        {:noreply,
+         auix_route_forward(socket, patch: "#{Navigation.path(nav, :index)}?page=#{page}")}
+    end
   end
 
   def auix_handle_event("pagination_to_page", _params, socket), do: {:noreply, socket}
@@ -435,26 +472,32 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
         %{"page" => new_page, "index" => index},
         socket
       ) do
-    int_new_page = String.to_integer(new_page)
-    int_index = String.to_integer(index)
+    with int_new_page when is_integer(int_new_page) <- IndexList.page_number(new_page),
+         int_index when is_integer(int_index) <- entry_index(index) do
+      %{assigns: %{auix: %{primary_keys: primary_keys, navigation: nav}}} =
+        new_socket = IndexList.load_page(socket, int_new_page)
 
-    %{assigns: %{auix: %{primary_keys: primary_keys, navigation: nav}}} =
-      new_socket = IndexList.load_page(socket, int_new_page)
+      case Map.get(primary_keys, int_index) do
+        nil ->
+          {:noreply, new_socket}
 
-    case Map.get(primary_keys, int_index) do
-      nil ->
-        {:noreply, new_socket}
+        id ->
+          found_id =
+            id
+            |> List.first()
+            |> elem(1)
 
-      id ->
-        found_id =
-          id
-          |> List.first()
-          |> elem(1)
-
-        {:noreply,
-         push_patch(new_socket, to: Navigation.path(nav, record_action(socket), found_id))}
+          {:noreply,
+           patch_or_navigate(new_socket, Navigation.path(nav, record_action(socket), found_id))}
+      end
+    else
+      _invalid -> {:noreply, socket}
     end
   end
+
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @doc """
   Handles info messages for the LiveView. Re-reads the current page after a save notification, an
@@ -564,8 +607,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
       |> backend_socket_opts(auix.get_function)
       |> Keyword.put(:preload, auix.preload)
 
-    auix.get_function
-    |> apply_get_function(id, get_opts)
+    socket
+    |> IndexList.get_reachable(id, get_opts)
     |> assign_record_entity(socket, params)
   end
 
@@ -584,8 +627,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   end
 
   def auix_apply_action(%{assigns: %{live_action: :index}} = socket, %{"page" => page}) do
-    page = String.to_integer(page)
-    paginate(socket, page, nil)
+    case IndexList.page_number(page) do
+      nil -> assign_auix(socket, :entity, nil)
+      page -> paginate(socket, page, nil)
+    end
   end
 
   def auix_apply_action(%{assigns: %{live_action: :index}} = socket, _params) do
@@ -608,6 +653,63 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   ## PRIVATE
 
+  # The parent one-to-many field whose key matches the client-supplied association name. Only the
+  # resource's own fields are consulted, and the name is compared as a string, so no atom is created
+  # from client input.
+  @spec find_one_to_many_field(map(), binary()) :: map() | nil
+  defp find_one_to_many_field(auix, association) do
+    auix.configurations
+    |> Map.get(auix.resource_name, %{})
+    |> Map.get(:resource_config, %{})
+    |> Map.get(:fields, %{})
+    |> Map.values()
+    |> Enum.find(fn
+      %{type: :one_to_many_association, key: key} -> to_string(key) == association
+      _field -> false
+    end)
+  end
+
+  # The `where` of the one-to-many list the form renders, built as `OneToMany.load_rows/1` builds
+  # it: the `where` of the form's layout field, or else the one of the field's `query_opts`.
+  @spec one_to_many_rows_where(struct() | nil, struct(), map(), map()) :: list()
+  defp one_to_many_rows_where(layout_field, parent, %{data: data} = field, auix) do
+    query_opts = Map.get(field, :query_opts) || []
+    field_where = (layout_field && layout_field.where) || query_opts[:where]
+
+    OneToMany.rows_where(
+      parent,
+      data.owner_key,
+      data.related_key,
+      OneToMany.child_where(auix, field, field_where)
+    )
+  end
+
+  # The node of the one-to-many field in the form layout, holding its `where` and its actions.
+  @spec one_to_many_layout_field(map(), map()) :: struct() | nil
+  defp one_to_many_layout_field(auix, %{key: key}) do
+    auix.configurations
+    |> get_in([auix.resource_name, :layout_trees, :form])
+    |> List.wrap()
+    |> Node.fields()
+    |> Enum.find(&(&1.key == key))
+  end
+
+  # Only a list the form shows, with its row delete kept, deletes: a field the form layout leaves
+  # out, or whose row delete it removed, refuses the event, which a client can still send.
+  @spec child_row_delete?(struct() | nil) :: boolean()
+  defp child_row_delete?(nil), do: false
+
+  defp child_row_delete?(layout_field),
+    do: {:remove_row_action, :default_row_delete} not in layout_field.actions
+
+  # The compiled options of a related resource, holding its CRUD connectors.
+  @spec child_parsed_opts(map(), atom()) :: map()
+  defp child_parsed_opts(auix, resource) do
+    auix.configurations
+    |> Map.get(resource, %{})
+    |> Map.get(:parsed_opts, %{})
+  end
+
   # A record that does not exist, typically a stale link or a typed URL, has nothing to show or
   # edit, so the view returns to the index instead of rendering a nil entity.
   @spec assign_record_entity(struct() | nil, Socket.t(), map()) :: Socket.t()
@@ -615,7 +717,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     socket
     |> assign_auix(:entity, nil)
     |> put_flash(:error, dt("Item not found"))
-    |> push_patch(to: Navigation.path(nav, :index))
+    |> patch_or_navigate(Navigation.path(nav, :index))
   end
 
   defp assign_record_entity(entity, socket, params) do
@@ -675,15 +777,18 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp react_to_open_entity(socket, _event), do: socket
 
   @spec react_to_change(Socket.t(), atom(), Event.action(), term()) :: Socket.t()
-  defp react_to_change(%{assigns: %{auix: auix}} = socket, :show, :updated, entity_id) do
+  # The record is read again within the index's `where`: an update that moves it out closes the
+  # view, the form too, so it cannot save the record again.
+  defp react_to_change(%{assigns: %{auix: auix}} = socket, live_action, :updated, entity_id) do
     get_opts =
       socket
       |> backend_socket_opts(auix.get_function)
       |> Keyword.put(:preload, auix.preload)
 
-    case apply_get_function(auix.get_function, entity_id, get_opts) do
-      nil -> socket
-      entity -> assign_auix(socket, :entity, entity)
+    case {IndexList.get_reachable(socket, entity_id, get_opts), live_action} do
+      {nil, _live_action} -> assign_record_entity(nil, socket, %{})
+      {entity, :show} -> assign_auix(socket, :entity, entity)
+      {_entity, _form_action} -> put_flash(socket, :info, "#{auix.name} updated successfully")
     end
   end
 
@@ -695,11 +800,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
        ) do
     socket
     |> put_flash(:info, dt("Item deleted successfully"))
-    |> push_patch(to: Navigation.path(nav, :index))
+    |> patch_or_navigate(Navigation.path(nav, :index))
   end
-
-  defp react_to_change(%{assigns: %{auix: auix}} = socket, _form_action, :updated, _entity_id),
-    do: put_flash(socket, :info, "#{auix.name} updated successfully")
 
   defp react_to_change(socket, _form_action, :deleted, _entity_id),
     do: put_flash(socket, :info, dt("Item deleted successfully"))
@@ -726,6 +828,22 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp paginate(%{assigns: %{live_action: :index}} = socket, page, items_per_page) do
     IndexList.paginate(socket, page, items_per_page)
   end
+
+  # Only the index lists; a pagination event on a record route changes nothing.
+  defp paginate(socket, _page, _items_per_page), do: socket
+
+  # The position of a record-navigator entry, sent by the client as a number or its text.
+  @spec entry_index(term()) :: integer() | nil
+  defp entry_index(index) when is_integer(index), do: index
+
+  defp entry_index(index) when is_binary(index) do
+    case Integer.parse(index) do
+      {int_index, ""} -> int_index
+      _invalid -> nil
+    end
+  end
+
+  defp entry_index(_index), do: nil
 
   @spec assign_live_component(Socket.t()) :: Socket.t()
   defp assign_live_component(%{assigns: %{auix: auix, live_action: :show}} = socket) do

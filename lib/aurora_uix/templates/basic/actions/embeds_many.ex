@@ -100,7 +100,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.EmbedsMany do
       |> Map.put(:label, dt("Add new entry"))
 
     ~H"""
-      <%= if Enum.count(@auix.form[@field.key].value) > 0 do %>
+      <%= if @auix.form[@field.key].value not in [nil, [], "", %{}] do %>
         <.button type="button" class="auix-button--alt" phx-click="toggle-add-embeds" phx-target={@target} title={@label} aria-label={@label}>
           <.action_content icon={@icon} label={@label} icon_always?={true} />
         </.button>
@@ -155,7 +155,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.EmbedsMany do
 
     ~H"""
       <.live_component 
-        id={"auix-remove-button-#{@entry_index}"}
+        id={"auix-remove-button-#{@auix.form[@field.key].id}-#{@entry_index}"}
         module={ConfirmButton}
         class="auix-button--iconized"
         value={%{entry_index: @entry_index}}

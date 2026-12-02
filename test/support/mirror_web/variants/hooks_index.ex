@@ -5,6 +5,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.HooksIndex do
   ## Key Features
 
   - Declares the product index columns with an index handler module and the edit and show layouts
+  - Removes the row delete and the delete-selected actions
   - Generates the views its scenarios mount
 
   ## Key Constraints
@@ -31,7 +32,9 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.HooksIndex do
 
       auix_create_ui do
         index_columns(:product, [:id, :reference, :name, :description, :quantity_at_hand],
-          handler_module: Aurora.UixWeb.Test.Mirror.Handlers.IndexHandlerHook
+          handler_module: Aurora.UixWeb.Test.Mirror.Handlers.IndexHandlerHook,
+          remove_row_action: :default_row_delete,
+          remove_selected_action: :default_selected_delete_all
         )
 
         edit_layout :product do

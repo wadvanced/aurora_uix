@@ -250,6 +250,9 @@ auix_live_resources("/notes", NoteViews.Note)
 
 - **Sorting and filtering**: the list operations receive `:where` and `:order_by` options. Apply
   them before you mark a field `filterable?: true` or `sortable?: true`.
+- **Bounded reads**: an index whose resource or layout has a `where` calls `get` with that `:where`
+  in its options, and expects `nil` for a record it leaves out. Apply it before you give a resource
+  or layout a `where`.
 - **Associations and embeds**: `parse_associations/4` and `embedded_resource/2` describe them. See
   the built-in parsers.
 - **Errors**: `create` and `update` return `{:error, changeset}` or `{:error, message}`.
@@ -259,6 +262,6 @@ The built-in backends are in `lib/aurora_uix/integration/ctx/` and
 
 ## Related guides
 
-- [Resource Metadata](../core/resource_metadata.md#backend-types) — how the backend of a resource is chosen
+- [Resource Metadata](../core/resource_metadata.md#how-resource-metadata-is-built) — how the backend of a resource is chosen
 - [Advanced Usage](advanced_usage.md) — templates and macro conversions
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub

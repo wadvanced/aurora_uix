@@ -260,7 +260,8 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.IndexRenderer do
 
   # Resolves, once per render, the label of every related record a many-to-one column can show, so
   # the cells do not query per row. The options are the ones the form select offers, which keeps
-  # `option_label` applied to the related record; they are keyed by the stored foreign key.
+  # `option_label` applied to the related record; they are keyed by the stored foreign key. A column
+  # labels the record each row holds, so its labels are not bound by the related `where`.
   @spec select_labels(map()) :: %{atom() => %{binary() => term()}}
   defp select_labels(%{auix: auix} = assigns) do
     for %{option_label: option_label, data: %{resource: resource, related_key: related_key}} =
@@ -269,7 +270,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.IndexRenderer do
         into: %{} do
       labels =
         assigns
-        |> Map.put(:field, field)
+        |> Map.merge(%{field: field, labels?: true})
         |> BasicHelpers.get_select_options()
         |> Map.fetch!(:options)
         |> Map.new(fn {label, value} -> {to_string(value), label} end)

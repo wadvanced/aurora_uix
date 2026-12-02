@@ -12,11 +12,11 @@ Aurora UIX is a low-code framework for building dynamic, metadata-driven UIs in 
 
 The setup has five steps, in order:
 
-1. [Install the dependency](#installation)
-2. [Add the stylesheet](#css-configuration)
-3. [Set up the icons](#icons-configuration)
-4. [Import the JavaScript hooks](#javascript-setup)
-5. [Describe a resource, lay out its views and add the routes](#basic-usage)
+1. [Installation](#installation): add the dependency and the formatter import
+2. [CSS Configuration](#css-configuration): generate and import the stylesheet
+3. [Icons Configuration](#icons-configuration): make the Heroicons classes available
+4. [JavaScript Setup](#javascript-setup): import the hooks
+5. [Basic Usage](#basic-usage): describe a resource, lay out its views and add the routes
 
 ## Installation
 
@@ -43,7 +43,7 @@ Then fetch the dependencies:
 mix deps.get
 ```
 
-## Formatter
+### Formatter
 
 Aurora UIX exports the calls of its DSLs (`schema`, `label`, `backend_opts`, `rule`, `inline`, ...) so
 `mix format` keeps them without parentheses. Import them in your `.formatter.exs`:
@@ -71,11 +71,11 @@ To enable Aurora UIX styling, generate the stylesheet and import it in your appl
 > in native cascade layers, with no Tailwind utilities, `@apply` or build plugin. That is
 > deliberate, so a host can adopt the styles however its own CSS is built: through Tailwind v4,
 > another bundler, or plain stylesheets, and map them onto any design system with a bridge. The
-> steps below are written for Tailwind v4, the default in a new Phoenix application.
+> parts below are written for Tailwind v4, the default in a new Phoenix application.
 > Without Tailwind, see [Hosts without Tailwind](../customization/styling.md#hosts-without-tailwind);
 > with Tailwind v3, see [Tailwind v3 hosts](../customization/styling.md#tailwind-v3-hosts).
 
-### Step 1: Generate the Stylesheet
+### I. Generate the Stylesheet
 
 Run the stylesheet generator task:
 
@@ -88,9 +88,9 @@ This generates these files under `assets/css/`:
 - `auix-variables.css` — `:root` declarations for all `--auix-*` custom properties (sizes, colors, shadows).
 - `auix-rules.css` — the `.auix-*` component rules that consume those variables.
 - `auix-stylesheet.css` — a shim that imports the two files above.
-- `auix-bridge-daisyui.css` — the daisyUI bridge of Step 3 below, copied on the first run only.
+- `auix-bridge-daisyui.css` — the daisyUI bridge of part III below, copied on the first run only.
 
-### Step 2: Import Stylesheets in app.css
+### II. Import Stylesheets in app.css
 
 In your `assets/css/app.css`, after your own imports, add the variables, then any overrides, then
 the rules:
@@ -124,7 +124,7 @@ the stylesheet link your root layout already has:
 >
 > **Note**: This command is also used when creating custom themes. See the [Creating Custom Registered Themes](../customization/theming.md) guide for details on building your own themes.
 
-### Step 3 (optional): Inherit the host's daisyUI theme
+### III (optional). Inherit the host's daisyUI theme
 
 If your Phoenix app uses Tailwind v4 + daisyUI, Aurora UIX can follow the host theme automatically. The first time you run `mix auix.gen.stylesheet` it also copies a bridge file — `assets/css/auix-bridge-daisyui.css` — a small mapping that connects daisyUI tokens (`--color-primary`, `--color-base-100`, `--radius-field`, …) to `--auix-*` variables. Import it between the variables and the rules:
 
@@ -230,9 +230,9 @@ mix assets.build
 
 ## Basic Usage
 
-Aurora UIX works in three main steps:
+Describe a resource, lay out its views and add the routes, in this order.
 
-### 1. Define Resource Metadata
+### Define Resource Metadata
 
 Resource metadata describes the UI characteristics of the fields of an Ecto schema or an Ash
 resource. Use the `auix_resource_metadata` macro to configure how each field is rendered. This
@@ -270,7 +270,7 @@ For detailed configuration options, see the [Resource Metadata Guide](../core/re
 > current user as the Ash actor on every generated CRUD call. See
 > [Ash Authorization → Authorization and policies](../core/ash_authorization.md#authorization-and-policies).
 
-### 2. Generate UI Layout
+### Generate the UI Layout
 
 In the same module, use the layout DSL to define which fields appear in your index (list), show,
 and form views. You can use the defaults or customize the layout:
@@ -287,7 +287,7 @@ and form views. You can use the defaults or customize the layout:
 
 For more layout options, see the [Layouts Guide](../core/layouts.md).
 
-### 3. Add Routes to Router
+### Add Routes to the Router
 
 Add the generated LiveView to your router. Each resource gets one routable LiveView,
 `<ViewsModule>.<Schema>.Index`, and the action of the route selects the view. Use the route helper:
@@ -335,7 +335,9 @@ auix_live_resources "/products", ProductViews.Product, except: [:new, :edit, :sh
 ```
 
 These options only choose routes. The buttons that lead to a missing route still render, and
-deleting is an event, not a route, so remove those actions in the layout too:
+deleting is an event, not a route, so remove those actions in the layout too (see
+[Custom Actions](../customization/custom_actions.md#action-operations) for adding, replacing and
+removing them):
 
 ```elixir
 auix_create_ui do
@@ -396,7 +398,7 @@ session that made a change refreshes. See
 | Configure fields, validation and associations | [Resource Metadata](../core/resource_metadata.md) |
 | Arrange the list, the form and the show view | [Layouts](../core/layouts.md) |
 | Run your own logic when the views load, save or receive events | [Handlers and Events](../core/handlers.md#handler-hooks) |
-| Share metadata and layouts between modules | [Organizing Modules](../core/organizing_modules.md) |
+| Share metadata and layouts between modules | [Reusing Resource Metadata and Layouts](../core/organizing_modules.md) |
 | Make the UI look and behave like your application | [Customizing & Extending](../customization/customization.md) |
 | Use Ash resources | [Ash Integration](../core/ash_integration.md) |
 | Apply Ash policies to the signed-in actor | [Ash Authorization](../core/ash_authorization.md) |

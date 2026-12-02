@@ -127,6 +127,26 @@ defmodule Aurora.UixWeb.Test.NavigationScenariosTest do
       render_click(view, "pagination_to_page", %{"page" => "3"})
       assert decoded_patch(view) == {p, %{"page" => "3"}, index_entries(p, 3)}
 
+      # Malformed input from the client is ignored instead of crashing the view.
+      {:ok, bad_page, _html} = live(conn, p <> "?page=x")
+      assert has_element?(bad_page, "table tbody tr")
+
+      {:ok, huge_page, _html} = live(conn, p <> "?page=99999999999999999999")
+      assert has_element?(huge_page, "table tbody tr")
+
+      assert is_binary(render_click(view, "pagination_to_page", %{"page" => %{"a" => "1"}}))
+
+      for path <-
+            ["//elsewhere.example", "/\\elsewhere.example", "/\t/elsewhere.example"] ++
+              ["/%09/elsewhere.example", "/products\nx", "/products\rx"] do
+        assert is_binary(
+                 render_click(view, "auix_route_forward", %{
+                   "route_type" => "navigate",
+                   "route_path" => path
+                 })
+               )
+      end
+
       click(view, "a[name='auix-new-product']")
       assert decoded_patch(view) == {"#{p}/new", %{}, index_entries(p, 4)}
 
@@ -147,6 +167,84 @@ defmodule Aurora.UixWeb.Test.NavigationScenariosTest do
       {:error, {:live_redirect, %{to: to}}} = render_click(forwarded, "auix_route_back", %{})
 
       assert NavigationHelper.decode_route(to) == {c, %{}, [{:patch, p}]}
+
+      # A patch to a path another view serves, or no route serves, navigates instead.
+      # A path whose query LiveView cannot decode is ignored.
+      for path <- [p <> "?x=%FF", p <> "#x=%FF"] do
+        assert is_binary(
+                 render_click(view, "auix_route_forward", %{
+                   "route_type" => "patch",
+                   "route_path" => path
+                 })
+               )
+      end
+
+      # A record path with an empty segment, or with an id that reads as an action, returns to the
+      # index when the record is not found.
+      for path <- ["#{p}/00000000-0000-0000-0000-000000000000//show", "#{p}/show/show"] do
+        {:ok, odd, _html} = live(conn, p)
+
+        render_click(odd, "auix_route_forward", %{"route_type" => "patch", "route_path" => path})
+
+        assert {^p, _params, _stack} = decoded_patch(odd)
+        assert has_element?(odd, ".auix-flash--error", "Item not found")
+      end
+
+      # A new record whose form lists its children opens its own edit path once created,
+      # whatever the stack of the link holds.
+      for stack <- ["x", NavigationHelper.encode_stack([{:navigate, "/"}])] do
+        {:ok, creating, _html} = live(conn, "#{p}/new?routing_stack=#{stack}")
+        reference = "created-#{System.unique_integer([:positive])}"
+
+        creating
+        |> form("#auix-product-form",
+          product: %{reference: reference, name: "Created", quantity_initial: 1}
+        )
+        |> render_submit()
+
+        created = Repo.get_by!(MirrorCtx.Product, reference: reference)
+        {created_to, _flash} = assert_redirect(creating)
+        assert {edit_path, _params, _stack} = NavigationHelper.decode_route(created_to)
+        assert edit_path == "#{p}/#{created.id}/edit"
+      end
+
+      # A record URL with a trailing slash moves to another record by that record's own path.
+      {:ok, slashed, _html} = live(conn, "#{p}/#{id}/show/")
+      render_click(slashed, "read_indexed_entry", %{"page" => "1", "index" => "1"})
+      assert {next_path, %{}, :none} = decoded_patch(slashed)
+      assert next_path =~ ~r"^#{p}/[^/]+/show$"
+
+      # A link whose stack is malformed leaves a form nothing to go back to: a save returns to
+      # the index.
+      %{"id_link-1" => linked} = create_sample_products(1, :link, %{quantity_initial: 1})
+      {:ok, editing, _html} = live(conn, "#{p}/#{linked.id}/edit?routing_stack=x")
+
+      editing
+      |> form("#auix-product-form", product: %{name: "Renamed by link"})
+      |> render_submit()
+
+      {saved_to, _flash} = assert_redirect(editing)
+      assert {^p, _params, _stack} = NavigationHelper.decode_route(saved_to)
+
+      for path <- [c, "/no/such/route"] do
+        {:ok, patching, _html} = live(conn, p)
+
+        assert {:error, {:live_redirect, %{to: to}}} =
+                 render_click(patching, "auix_route_forward", %{
+                   "route_type" => "patch",
+                   "route_path" => path
+                 })
+
+        assert {^path, _params, _stack} = NavigationHelper.decode_route(to)
+      end
+
+      patch_stack = NavigationHelper.encode_stack([{:patch, c}])
+      {:ok, stacked, _html} = live(conn, "#{p}/#{id}/show?routing_stack=" <> patch_stack)
+
+      assert {:error, {:live_redirect, %{to: back_to}}} =
+               render_click(stacked, "auix_route_back", %{})
+
+      assert NavigationHelper.decode_route(back_to) == {c, %{}, []}
     end)
   end
 
@@ -358,6 +456,9 @@ defmodule Aurora.UixWeb.Test.NavigationScenariosTest do
     {:ok, view, _html} = live(conn, p)
     click(view, "table tbody tr:nth-of-type(5) td:nth-of-type(2) a")
     assert_patch(view)
+
+    render_click(view, "read_indexed_entry", %{"page" => "x", "index" => "5"})
+    assert Process.alive?(view.pid)
 
     render_click(view, "read_indexed_entry", %{"page" => "1", "index" => "5"})
     assert {_path, %{}, :none} = first = decoded_patch(view)

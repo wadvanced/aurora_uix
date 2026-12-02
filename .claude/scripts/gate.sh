@@ -58,6 +58,7 @@ stage_names=(
   "credo --strict"
   "dialyzer"
   "doctor"
+  "sobelow"
 )
 stage_cmds=(
   "auix.gen.tailwind_classes"
@@ -67,6 +68,7 @@ stage_cmds=(
   "credo --strict --format oneline"
   "dialyzer --quiet"
   "doctor"
+  "sobelow --config"
 )
 
 for i in "${!stage_cmds[@]}"; do

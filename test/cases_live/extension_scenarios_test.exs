@@ -108,12 +108,16 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
     test "handler hooks run in the show view", %{conn: conn} do
       each_backend(fn backend ->
-        [{_key, product} | _] = create_sample_products_with_transactions(2, 2, :test)
+        [{_key, product}, {_listed_key, listed}] =
+          create_sample_products_with_transactions(2, 2, :test)
+
         path = mirror_path(backend, "hooks-show", "products")
         transactions = "#auix-one_to_many-product__product_transactions-show"
 
         {:ok, view, _html} = live(conn, "#{path}/#{product.id}/show")
 
+        # The handler took the product out of the list; the view it opened stays.
+        assert Repo.get!(MirrorCtx.Product, product.id).inactive
         assert has_element?(view, transactions)
         assert has_element?(view, "#auix-product-show-modal input[value='#{product.reference}']")
         refute has_element?(view, "#auix-product-show-modal input[value='#{product.name}']")
@@ -126,7 +130,7 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
         assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:path) == path
 
-        assert_show_from_index(conn, path, product)
+        assert_show_from_index(conn, path, listed)
       end)
     end
   end
@@ -182,6 +186,18 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
         view |> element("#a a[name='auix-new-product']") |> render_click()
         assert has_element?(view, "#{@intents} li[data-intent='open'][data-value='new:']")
+
+        # An id the list cannot reach is not reported.
+        unknown = Ecto.UUID.generate()
+
+        view
+        |> with_target("#a")
+        |> render_click("auix_open", %{"action" => "show", "id" => unknown})
+
+        refute has_element?(
+                 view,
+                 "#{@intents} li[data-intent='open'][data-value='show:#{unknown}']"
+               )
 
         view
         |> element(
@@ -340,6 +356,21 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
                )
 
         refute has_element?(view, ".auix-record-navigator-bar")
+
+        # Edit opens the record the view shows, whatever id the client sends.
+        {:ok, forged, _html} = mount_components(conn, [show(show_module, product)])
+        other = Ecto.UUID.generate()
+
+        forged
+        |> with_target("#auix-host > [data-phx-component]")
+        |> render_click("auix_open", %{"action" => "edit", "id" => other})
+
+        assert has_element?(
+                 forged,
+                 "#{@intents} li[data-component='s1'][data-intent='open'][data-value='edit:#{product.id}']"
+               )
+
+        refute has_element?(forged, "#{@intents} li[data-value='edit:#{other}']")
 
         {:ok, form_view, _html} =
           mount_components(conn, [
@@ -541,19 +572,21 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
         assert has_element?(view, "#auix-product-show-modal input[value='Renamed item']")
 
+        Events.deleted(schema, [product.id])
+
+        assert_patch(view, path)
+        refute has_element?(view, "#auix-product-show-modal")
+        assert has_element?(view, "#flash-info", "Item deleted successfully")
+
+        # The record is read again within the `where`; one that no longer exists closes the view.
         {:ok, kept, _} = live(conn, "#{path}/#{product.id}/show")
         entity = read(backend, :Product, product.id)
         Repo.delete!(product)
 
         Events.updated(entity)
 
-        assert has_element?(kept, "#auix-product-show-modal input[value='Renamed item']")
-
-        Events.deleted(schema, [product.id])
-
-        assert_patch(view, path)
-        refute has_element?(view, "#auix-product-show-modal")
-        assert has_element?(view, "#flash-info", "Item deleted successfully")
+        assert_patch(kept, path)
+        assert has_element?(kept, "#flash-error", "Item not found")
       end)
     end
 
@@ -589,6 +622,18 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
         assert has_element?(deleted, "#auix-product-edit-modal")
         assert has_element?(deleted, "#flash-info", "Item deleted successfully")
+
+        # The record is read again within the `where`: one that is gone closes the form, which
+        # could save it again.
+        %{"id_gone-1" => gone} = create_sample_products(1, :gone)
+        {:ok, closing, _} = live(conn, "#{path}/#{gone.id}/edit")
+        entity = read(backend, :Product, gone.id)
+        Repo.delete!(gone)
+
+        Events.updated(entity)
+
+        assert_patch(closing, path)
+        assert has_element?(closing, "#flash-error", "Item not found")
 
         assert_reopened_starts_clean(conn, path, first, second)
         assert_other_record_ignored(conn, backend, path, first, second)
@@ -714,6 +759,13 @@ defmodule Aurora.UixWeb.Test.ExtensionScenariosTest do
 
     first_page = row_ids(view, "b")
     assert Enum.count(first_page) == 5
+
+    # A malformed page from the client pages nothing, instead of crashing the component.
+    view
+    |> element("#b div[name$='-xl2'] a[name='auix-pages_bar_page-2']")
+    |> render_click(%{"page" => "x"})
+
+    assert row_ids(view, "b") == first_page
 
     view
     |> element("#b div[name$='-xl2'] a[name='auix-pages_bar_page-2']")

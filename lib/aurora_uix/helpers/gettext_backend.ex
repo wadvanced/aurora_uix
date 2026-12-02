@@ -100,6 +100,8 @@ defmodule Aurora.Uix.GettextBackend do
   defp generate_pot_file(pot_path, domain, msgid, msgid_plural \\ nil)
   defp generate_pot_file(nil, _domain, _msgid, _msgid_plural), do: :ok
 
+  # POT path is host config (:gettext_pot_path) and the gettext domain, not request input; a dev-time aid.
+  # sobelow_skip ["Traversal.FileModule"]
   defp generate_pot_file(pot_path, domain, msgid, msgid_plural) do
     path = Path.join(pot_path, "#{domain}.pot")
 
@@ -128,6 +130,8 @@ defmodule Aurora.Uix.GettextBackend do
   end
 
   @spec maybe_create_file(binary(), boolean()) :: {:ok, term()} | {:error, term()}
+  # Path from host config and the gettext domain, not request input.
+  # sobelow_skip ["Traversal.FileModule"]
   defp maybe_create_file(path, false) do
     File.open(path, [:write, :utf8], fn file ->
       IO.write(file, @pot_heading)

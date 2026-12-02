@@ -21,6 +21,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     - `save_entity/2` is deprecated and will be removed in 0.3: an override of it still runs, called
       by the default `auix_save_entity/2`.
   """
+  use Aurora.Uix.GettextResolver
+
   import Aurora.Uix.Integration.Crud
   import Aurora.Uix.Templates.Basic.Helpers
   import Phoenix.Component, only: [assign: 3]
@@ -30,11 +32,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   alias Aurora.Uix.Layout.Options, as: LayoutOptions
   alias Aurora.Uix.Templates.Basic.Actions.Form, as: FormActions
   alias Aurora.Uix.Templates.Basic.Handlers.FormImpl
+  alias Aurora.Uix.Templates.Basic.Handlers.FormParams
   alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
   alias Aurora.Uix.Templates.Basic.Renderer
 
   alias Phoenix.LiveComponent
   alias Phoenix.LiveView.Socket
+  alias Phoenix.LiveView.UploadConfig
 
   @doc """
   Updates the form state and assigns for the LiveComponent.
@@ -105,34 +109,26 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
 
       @doc false
       @impl LiveComponent
-      @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+      @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+      # A save value that is not a map does not come from this form.
+      def handle_event("save", params, socket) when not is_map(params), do: {:noreply, socket}
+
+      # A form whose fields all write under other names submits nothing under its own: it saves
+      # with empty params, so `auix_save_entity/2` still runs.
       def handle_event(
             "save",
             params,
             %{assigns: %{action: action, auix: auix}} = socket
           ) do
-        entity_params = Map.get(params, auix.module)
+        entity_params = FormImpl.form_params(socket, Map.get(params, auix.module, %{}))
 
-        with {:ok, consumed_params} <- FormImpl.auix_consume_uploads(socket, entity_params),
+        with %{} <- entity_params,
+             {:ok, consumed_params} <- FormImpl.auix_consume_uploads(socket, entity_params),
              {:ok, entity} <- auix_save_entity(socket, consumed_params) do
           FormImpl.report_saved(socket, entity)
           FormImpl.publish_saved(action, entity)
 
-          get_opts =
-            socket
-            |> BasicHelpers.backend_socket_opts(auix.get_function)
-            |> Keyword.put(:preload, auix.preload)
-
-          new_entity =
-            entity
-            |> BasicHelpers.primary_key_value(auix.primary_key)
-            |> then(&apply_get_function(auix.get_function, &1, get_opts))
-
-          {:noreply,
-           socket
-           |> FormImpl.put_saved_flash(action)
-           |> assign(:action, :edit)
-           |> assign_auix(:entity, new_entity)}
+          {:noreply, FormImpl.assign_saved_entity(socket, action, entity)}
         else
           {:error, %Ecto.Changeset{} = changeset} ->
             {:noreply,
@@ -153,6 +149,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
              socket
              |> clear_flash()
              |> put_flash(:error, reason)}
+
+          nil ->
+            {:noreply, socket}
         end
       end
 
@@ -237,8 +236,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   `{:noreply, Socket.t()}` - The updated socket after handling the event.
 
   """
-  @spec auix_handle_event(binary(), map(), Socket.t()) ::
+  @spec auix_handle_event(binary(), term(), Socket.t()) ::
           {:noreply, Socket.t()}
+  # An event value that is not a map, which a hook can push, is not one of these events. A handler
+  # of the host's own sees it first.
+  def auix_handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+
   # def auix_handle_event(event, params, %{assigns: %{auix: auix}} = socket) do
   #   entity_params = Map.get(params, auix.module)
   #   handle_event(event, params, entity_params, socket)
@@ -252,6 +255,11 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   #
   # The leading blank reproduces the renderer's hidden sentinel, so the host's blank-rejection path
   # runs exactly as it does for a browser submit.
+  # Form values that are not a map do not come from this form.
+  def auix_handle_event("validate", params, %{assigns: %{auix: auix}} = socket)
+      when is_map_key(params, auix.module) and not is_map(:erlang.map_get(auix.module, params)),
+      do: {:noreply, socket}
+
   def auix_handle_event(
         "validate",
         %{"_target" => ["auix_toggle_all__" <> field_key]} = params,
@@ -263,12 +271,17 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
         _cleared -> []
       end
 
+    # The field name comes from the client: one the form does not toggle changes nothing.
     # Retargeting is not cosmetic: it both stops this clause from matching its own recursive call
     # and points `used_input?/1` at the field the user actually changed.
-    params
-    |> Map.update(auix.module, %{}, &Map.put(&1, field_key, ["" | values]))
-    |> Map.put("_target", [auix.module, field_key])
-    |> then(&auix_handle_event("validate", &1, socket))
+    if BasicHelpers.toggle_all_field?(auix, field_key) do
+      params
+      |> Map.update(auix.module, %{}, &Map.put(&1, field_key, ["" | values]))
+      |> Map.put("_target", [auix.module, field_key])
+      |> then(&auix_handle_event("validate", &1, socket))
+    else
+      {:noreply, socket}
+    end
   end
 
   def auix_handle_event(
@@ -276,7 +289,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
         params,
         %{assigns: %{auix: auix}} = socket
       ) do
-    entity_params = Map.get(params, auix.module)
+    entity_params = FormParams.for_validate(auix, Map.get(params, auix.module, %{}))
 
     socket = Phoenix.LiveView.clear_flash(socket)
     form = validated_form(socket, entity_params)
@@ -287,21 +300,47 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
      |> assign_auix(:_form_dirty?, true)}
   end
 
-  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket) do
-    %{"sections_id" => sections_id, "tab_id" => tab_id} = Jason.decode!(sections_tab_id)
+  def auix_handle_event("switch_section", %{"tab-id" => sections_tab_id}, socket)
+      when is_binary(sections_tab_id) do
+    case Jason.decode(sections_tab_id) do
+      {:ok, %{"sections_id" => sections_id, "tab_id" => tab_id}} ->
+        socket = Phoenix.LiveView.clear_flash(socket)
+        {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
 
-    socket = Phoenix.LiveView.clear_flash(socket)
-
-    {:noreply, assign_auix_sections(socket, sections_id, tab_id)}
+      _malformed ->
+        {:noreply, socket}
+    end
   end
 
   def auix_handle_event("auix_route_back", _params, socket) do
     {:noreply, route_back_from_close(socket)}
   end
 
+  # Only an upload the form allows is cancelled, the resource's or one a handler added; the field
+  # name is compared as text, so no atom is built from it. LiveView keeps other entries in
+  # `uploads`, which are not uploads.
   def auix_handle_event("auix_cancel_upload", %{"field" => field, "ref" => ref}, socket) do
-    key = String.to_existing_atom(field)
-    {:noreply, Phoenix.LiveView.cancel_upload(socket, key, ref)}
+    upload =
+      socket.assigns
+      |> Map.get(:uploads, %{})
+      |> Enum.find_value(fn
+        {key, %UploadConfig{} = config} when is_atom(key) ->
+          if Atom.to_string(key) == field, do: {key, config}
+
+        _not_an_upload ->
+          nil
+      end)
+
+    # LiveView raises for a ref it does not hold, such as one already cancelled.
+    case upload do
+      {key, %UploadConfig{entries: entries}} ->
+        if Enum.any?(entries, &(&1.ref == ref)),
+          do: {:noreply, Phoenix.LiveView.cancel_upload(socket, key, ref)},
+          else: {:noreply, socket}
+
+      nil ->
+        {:noreply, socket}
+    end
   end
 
   def auix_handle_event("auix_download_upload", %{"field" => field}, socket) do
@@ -340,9 +379,34 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     end
   end
 
-  def auix_handle_event(event, params, _socket) do
-    raise "Event not handled. event: #{inspect(event)}. params: #{inspect(params)}"
+  # An event the defaults do not handle, or a known one whose parameters do not match, comes from
+  # a client that is not this page: it is ignored instead of stopping the view.
+  def auix_handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  @doc """
+  Keeps the submitted values the form offers for editing, before they are saved.
+
+  The params come from the client, so they are filtered by
+  `Aurora.Uix.Templates.Basic.Handlers.FormParams.for_save/2`: only the fields the form layout places for editing are kept, in embeds and one-to-one forms too,
+  plus the form's own keys that start with `_`. The key that ties a new child to its one-to-many
+  parent is taken from the record, not from the params.
+
+  ## Parameters
+  - `socket` (Socket.t()) - The form socket.
+  - `entity_params` (term()) - The params submitted under the form's name; `%{}` when the form
+    submits nothing under it.
+
+  ## Returns
+  `map() | nil` - The params to save, or `nil` when the submitted value is not a map.
+  """
+  @spec form_params(Socket.t(), term()) :: map() | nil
+  def form_params(%{assigns: %{auix: auix}}, entity_params) when is_map(entity_params) do
+    auix
+    |> FormParams.for_save(entity_params)
+    |> put_parent_key(auix)
   end
+
+  def form_params(_socket, _entity_params), do: nil
 
   @doc """
   Saves or updates the entity using the given params.
@@ -513,6 +577,54 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   def put_saved_flash(socket, _action), do: clear_flash(socket)
 
   @doc """
+  Puts the saved record in the form after a save, read again within the resource's `where`.
+
+  The form keeps editing the record as the backend returns it. When the read finds nothing, the
+  saved record is outside what the form may edit: an embedded form reports `{:closed}` to its
+  parent, and a hosted form, which the LiveView leaves after a save, keeps the record the save
+  returned.
+
+  ## Parameters
+  - `socket` (Socket.t()) - The form component socket.
+  - `action` (atom()) - The form action of the save.
+  - `entity` (struct()) - The record `auix_save_entity/2` returned.
+
+  ## Returns
+  `Socket.t()` - The socket with the saved flash and the record read again.
+  """
+  @spec assign_saved_entity(Socket.t(), atom(), struct()) :: Socket.t()
+  def assign_saved_entity(%{assigns: %{auix: auix}} = socket, action, entity) do
+    get_opts =
+      socket
+      |> BasicHelpers.backend_socket_opts(auix.get_function)
+      |> Keyword.put(:preload, auix.preload)
+      |> BasicHelpers.put_resource_where(auix)
+
+    socket = put_saved_flash(socket, action)
+    saved_id = BasicHelpers.primary_key_value(entity, auix.primary_key)
+
+    # A form that stays on the page edits the record it saved, so a second save does not create
+    # another one.
+    case apply_get_function(auix.get_function, saved_id, get_opts) do
+      nil ->
+        # Read again with its preloads, outside the `where`: it is the record the user saved.
+        saved =
+          apply_get_function(auix.get_function, saved_id, Keyword.delete(get_opts, :where)) ||
+            entity
+
+        socket
+        |> assign(:action, :edit)
+        |> assign_auix(:entity, saved)
+        |> close_unreachable()
+
+      saved ->
+        socket
+        |> assign(:action, :edit)
+        |> assign_auix(:entity, saved)
+    end
+  end
+
+  @doc """
   Builds the info message of a successful save.
 
   ## Parameters
@@ -564,6 +676,26 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   def auix_consume_uploads(%{assigns: %{auix: auix}} = socket, entity_params) do
     fields = BasicHelpers.upload_fields(auix)
 
+    if Enum.any?(fields, &upload_in_progress?(socket, &1.key)),
+      do: {:error, dt("Wait for the upload to finish")},
+      else: consume_uploads(socket, fields, entity_params)
+  end
+
+  ## PRIVATE
+
+  # LiveView cannot consume an upload that is still transferring, and a save can arrive first.
+  @spec upload_in_progress?(Socket.t(), atom()) :: boolean()
+  defp upload_in_progress?(socket, key) do
+    case socket.assigns |> Map.get(:uploads, %{}) |> Map.get(key) do
+      %{entries: entries} -> Enum.any?(entries, &(not &1.done?))
+      nil -> false
+    end
+  end
+
+  @spec consume_uploads(Socket.t(), list(), map() | nil) :: {:ok, map()} | {:error, term()}
+  # Path is LiveView's managed temporary upload path, not a client-supplied path.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp consume_uploads(socket, fields, entity_params) do
     Enum.reduce_while(fields, {:ok, entity_params || %{}}, fn field, {:ok, params} ->
       binaries =
         Phoenix.LiveView.consume_uploaded_entries(socket, field.key, fn %{path: path}, _entry ->
@@ -578,7 +710,15 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
     end)
   end
 
-  ## PRIVATE
+  @spec put_parent_key(map(), map()) :: map()
+  defp put_parent_key(params, %{one_to_many_related_key: nil}), do: params
+
+  defp put_parent_key(params, %{one_to_many_related_key: key, entity: %{} = entity})
+       when is_atom(key),
+       do: Map.put(params, Atom.to_string(key), Map.get(entity, key))
+
+  defp put_parent_key(params, _auix), do: params
+
   @spec do_consume_uploads(Phoenix.LiveView.Socket.t(), map(), list()) ::
           :no_change | {:ok, term()} | {:error, term()}
   defp do_consume_uploads(_socket, _field, []), do: :no_change
@@ -610,6 +750,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
        do: assign_auix(socket, :_discard_confirm_open?, true)
 
   defp request_close(socket, _auix), do: route_back_from_close(socket)
+
+  @spec close_unreachable(Socket.t()) :: Socket.t()
+  defp close_unreachable(%{assigns: %{auix: %{notify: _notify}}} = socket),
+    do: report_intent(socket, {:closed})
+
+  defp close_unreachable(socket), do: socket
 
   # The LiveView owns the index page the navigator moves through, so a clean form hands it the
   # move; a changed form first asks, keeping the move until the user discards.

@@ -54,9 +54,13 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   @behaviour Aurora.Uix.Integration.Crud
 
   alias Ash.Page.Offset
+  alias Ash.Resource.Info, as: ResourceInfo
   alias Aurora.Ctx.Pagination
   alias Aurora.Uix.Integration.Ash.CrudSpec
   alias Aurora.Uix.Integration.Ash.QueryParser
+  alias Aurora.Uix.Integration.Crud, as: IntegrationCrud
+
+  require Ash.Query
 
   @doc """
   Lists resources from an Ash action with optional query parameters.
@@ -112,13 +116,12 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           entries_count: length(results),
           page: 1,
           pages_count: 1,
-          per_page: length(results) + 1
+          per_page: length(results) + 1,
+          opts: page_opts(opts)
         }
 
-      # Policy-protected resources without a satisfying actor surface as Forbidden;
-      # the LiveView should render an empty index, not crash. Other errors propagate.
-      {:error, %Ash.Error.Forbidden{}} ->
-        []
+      {:error, error} ->
+        empty_read!(error, [], opts)
     end
   end
 
@@ -146,20 +149,29 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           page: paginate.page,
           pages_count: pages_count,
           per_page: paginate.per_page,
-          opts: opts
+          opts: page_opts(opts)
         }
 
-      # Forbidden reads surface as an empty page so the index renders empty.
-      {:error, %Ash.Error.Forbidden{}} ->
-        %Pagination{
-          entries: [],
-          entries_count: 0,
-          page: paginate.page,
-          pages_count: 0,
-          per_page: paginate.per_page
-        }
+      {:error, error} ->
+        empty_read!(
+          error,
+          %Pagination{
+            entries: [],
+            entries_count: 0,
+            page: paginate.page,
+            pages_count: 0,
+            per_page: paginate.per_page,
+            opts: page_opts(opts)
+          },
+          opts
+        )
     end
   end
+
+  # The options a page change reads with again. The page asked for is not one of them: kept, each
+  # read would hold the page before it.
+  @spec page_opts(keyword()) :: keyword()
+  defp page_opts(opts), do: Keyword.delete(opts, :paginate)
 
   @doc """
   Loads a specific page of results for paginated data.
@@ -213,11 +225,11 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
           page: page,
           pages_count: pagination.pages_count,
           per_page: pagination.per_page,
-          opts: merged_opts
+          opts: page_opts(merged_opts)
         }
 
-      {:error, %Ash.Error.Forbidden{}} ->
-        %{pagination | entries: [], page: page}
+      {:error, error} ->
+        empty_read!(error, %{pagination | entries: [], page: page}, merged_opts)
     end
   end
 
@@ -229,12 +241,15 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   - `crud_spec` (CrudSpec.t()) - The CrudSpec containing resource and action configuration.
   - `id` (term()) - The resource identifier.
   - `opts` (keyword()) - Query options:
-    * `:actor` (term()) - Actor forwarded to `Ash.get/3` and `Ash.load/3`.
+    * `:actor` (term()) - Actor forwarded to the read.
     * `:preload` (term()) - Associations to load.
+    * `:where` (list()) - Filter clauses the record must also match, applied on the same read
+      action.
 
   ## Returns
 
-  struct() | nil - The matching resource or `nil` if not found or error occurs.
+  struct() | nil - The matching resource or `nil` if not found, left out by `:where` or an error
+  occurs.
 
   ## Examples
 
@@ -248,15 +263,24 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   @impl true
   @spec get(CrudSpec.t(), term(), keyword()) :: struct() | nil
   def get(%CrudSpec{action: %{name: action_name}} = crud_spec, id, opts) do
-    parsed_opts =
-      Keyword.merge(
-        [action: action_name, load: Keyword.get(opts, :preload, [])],
-        actor_opt(opts)
-      )
+    preload = Keyword.get(opts, :preload, [])
 
-    case Ash.get(crud_spec.resource, id, parsed_opts) do
+    result =
+      case Keyword.get(opts, :where, []) do
+        [] ->
+          Ash.get(
+            crud_spec.resource,
+            id,
+            Keyword.merge([action: action_name, load: preload], actor_opt(opts))
+          )
+
+        where ->
+          get_where(crud_spec, id, [where: where, preload: preload], actor_opt(opts))
+      end
+
+    case result do
       {:ok, item} -> item
-      {:error, _} -> nil
+      _error -> nil
     end
   end
 
@@ -299,9 +323,78 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
       )
 
     entity
+    |> pair_entries_by_key(attrs)
     |> AshPhoenix.Form.for_update(action_name, form_opts)
     |> add_missing_single_relationship_forms()
     |> validate_submitted(attrs)
+  end
+
+  # AshPhoenix pairs the entries a form submits for a list of nested records with the stored ones
+  # by position. Entries that carry their primary key are paired by it: the stored list is put in
+  # the order of the submitted one, without the entries it leaves out, so a removed entry does
+  # not hand its values to another one, nor to one added in the same edit. Embedded entries are
+  # paired with none when only new ones are submitted; a relationship keeps its loaded records.
+  @spec pair_entries_by_key(struct(), term()) :: struct()
+  defp pair_entries_by_key(%_{} = entity, attrs) when is_non_struct_map(attrs) do
+    Enum.reduce(attrs, entity, fn {name, submitted}, acc ->
+      with {:ok, key} <- nested_list_key(acc, name),
+           [%resource{} | _rest] = stored <- Map.get(acc, key),
+           true <- ResourceInfo.resource?(resource),
+           [_one | _more] = primary_key <- ResourceInfo.primary_key(resource),
+           {:ok, paired} <- pair_entries(stored, submitted_entries(submitted), primary_key),
+           true <- paired != [] or ResourceInfo.embedded?(resource) do
+        Map.put(acc, key, paired)
+      else
+        _unpaired -> acc
+      end
+    end)
+  end
+
+  defp pair_entries_by_key(entity, _attrs), do: entity
+
+  # The name comes from the client: it is compared as text with the record's own keys.
+  @spec nested_list_key(struct(), term()) :: {:ok, atom()} | :error
+  defp nested_list_key(entity, name) do
+    key =
+      entity
+      |> Map.keys()
+      |> Enum.find(&(to_string(&1) == to_string(name) and is_list(Map.get(entity, &1))))
+
+    if key, do: {:ok, key}, else: :error
+  end
+
+  @spec submitted_entries(term()) :: [map()]
+  defp submitted_entries(entries) when is_list(entries), do: Enum.filter(entries, &is_map/1)
+
+  defp submitted_entries(entries) when is_non_struct_map(entries) do
+    entries
+    |> Enum.filter(fn {index, entry} -> is_binary(index) and is_map(entry) end)
+    |> Enum.sort_by(fn {index, _entry} -> {String.length(index), index} end)
+    |> Enum.map(&elem(&1, 1))
+  end
+
+  defp submitted_entries(_entries), do: []
+
+  # Only a submitted list whose keyed entries come first, each naming a stored one, is paired:
+  # a new entry before a stored one would take the place of that stored entry.
+  @spec pair_entries([struct()], [map()], [atom()]) :: {:ok, [struct()]} | :error
+  defp pair_entries(stored, submitted, primary_key) do
+    {keyed, new} = Enum.split_while(submitted, &(entry_key(&1, primary_key) != nil))
+    by_key = Map.new(stored, &{entry_key(&1, primary_key), &1})
+    matched = Enum.map(keyed, &Map.get(by_key, entry_key(&1, primary_key)))
+
+    if submitted != [] and Enum.all?(matched) and
+         Enum.all?(new, &is_nil(entry_key(&1, primary_key))),
+       do: {:ok, matched},
+       else: :error
+  end
+
+  @spec entry_key(map(), [atom()]) :: [binary()] | nil
+  defp entry_key(entry, primary_key) do
+    values = Enum.map(primary_key, &(Map.get(entry, &1) || Map.get(entry, Atom.to_string(&1))))
+
+    if Enum.all?(values, &(is_binary(&1) or is_number(&1))),
+      do: Enum.map(values, &to_string/1)
   end
 
   # A form built from submitted params reports its errors; the blank initial form stays quiet.
@@ -528,6 +621,45 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
     case Keyword.get(opts, :actor) do
       nil -> []
       actor -> [actor: actor]
+    end
+  end
+
+  # A read refused by a policy, or one whose filter value does not fit its attribute (a value the
+  # client typed), reads as `empty`, so the index renders empty instead of crashing. Any other error,
+  # such as a missing argument or an unknown field, is a configuration bug and raises.
+  @spec empty_read!(term(), term(), keyword()) :: term()
+  defp empty_read!(%Ash.Error.Forbidden{}, empty, _opts), do: empty
+
+  defp empty_read!(%Ash.Error.Invalid{errors: [_ | _] = errors} = error, empty, opts) do
+    if Enum.all?(errors, &match?(%Ash.Error.Query.InvalidFilterValue{}, &1)) do
+      errors
+      |> Enum.map(&rejected_value(&1.value))
+      |> IntegrationCrud.warn_unfit_values(Keyword.get(opts, :where))
+
+      empty
+    else
+      raise error
+    end
+  end
+
+  defp empty_read!(error, _empty, _opts) when is_exception(error), do: raise(error)
+  defp empty_read!(error, _empty, _opts), do: raise(Ash.Error.to_error_class(error))
+
+  # An operator such as `in` is reported whole; its right side holds the value the `where` gave.
+  @spec rejected_value(term()) :: term()
+  defp rejected_value(%{operator: _operator, right: right}), do: right
+  defp rejected_value(value), do: value
+
+  # `Ash.get/3` takes no filter, so the read runs its key filter and `:where` on one query.
+  @spec get_where(CrudSpec.t(), term(), keyword(), keyword()) ::
+          {:ok, struct() | nil} | {:error, term()}
+  defp get_where(%CrudSpec{resource: resource, action: %{name: action_name}}, id, opts, actor_opt) do
+    with {:ok, key_filter} <- Ash.Filter.get_filter(resource, id) do
+      resource
+      |> Ash.Query.for_read(action_name, %{}, actor_opt)
+      |> Ash.Query.filter(^key_filter)
+      |> QueryParser.parse(opts)
+      |> Ash.read_one(actor_opt)
     end
   end
 

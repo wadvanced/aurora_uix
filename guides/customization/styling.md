@@ -578,7 +578,7 @@ Common visual adjustments and the minimal set of variables to override:
 | Dark backgrounds | `--auix-color-bg-default`, `--auix-color-bg-light`, `--auix-color-bg-hover` |
 | Tighter list rows | `--auix-gap-minimal`, `--auix-padding-minimal`, `--auix-margin-default` |
 | Larger page title only | `--auix-font-size-title` (group headings and empty states stay put) |
-| Flat groups (0.2.0 look) | `--auix-color-group-container-bg`, `--auix-color-group-container-border` and `--auix-color-group-title-border` set to `transparent` |
+| Flat groups (the pre-refresh look) | `--auix-color-group-container-bg`, `--auix-color-group-container-border` and `--auix-color-group-title-border` set to `transparent` |
 | Bolder labels | `--auix-font-weight-bold`, `--auix-color-text-label` |
 
 ## Rule: one color class per element

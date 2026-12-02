@@ -9,12 +9,14 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
   alias Aurora.Uix.Renderers.BuiltIn
   alias Aurora.Uix.Repo
   alias Aurora.Uix.Templates.Basic.CoreComponents
+  alias Aurora.Uix.Templates.Basic.Handlers.FormParams
   alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
   alias Aurora.Uix.Templates.Basic.Renderers.DefaultRenderer
   alias Aurora.Uix.Templates.Basic.Renderers.Predefined
   alias Aurora.Uix.Test.MirrorCtx
   alias Aurora.UixWeb.Test.Mirror.Handlers.HostRegistrar
   alias Aurora.UixWeb.Test.Mirror.Handlers.HostToggle
+  alias Aurora.UixWeb.Test.Mirror.Variants.Renderers, as: RenderersVariant
   alias Phoenix.LiveViewTest.View
 
   @inactive "#auix-product-form input[type=checkbox][name='product[inactive]']"
@@ -59,6 +61,59 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
 
       product = Repo.get_by!(MirrorCtx.Product, reference: "f-1")
       assert Decimal.equal?(product.quantity_initial, Decimal.new("5"))
+
+      # A date or a number no input sends is not taken: the form stays alive, the save writes
+      # the other values, and no record is left that its own pages cannot show.
+      odd = %{
+        "audited_at" => "-0001-01-01T00:00",
+        "discontinued_at" => "-0001-01-01T00:00:00Z",
+        "released_on" => "-9999-01-01",
+        "margin" => String.duplicate("9", 400)
+      }
+
+      {:ok, odd_view, _html} = live(conn, mirror_path(backend, "form", "products", "/new"))
+      odd_form = with_target(odd_view, "#auix-product-new-modal [data-phx-component]")
+      assert is_binary(render_click(odd_form, "validate", %{"product" => odd}))
+
+      render_click(odd_form, "save", %{
+        "product" =>
+          Map.merge(odd, %{"reference" => "f-odd", "name" => "Odd", "quantity_initial" => "1"})
+      })
+
+      assert %{audited_at: nil, discontinued_at: nil, released_on: nil, margin: nil, id: odd_id} =
+               Repo.get_by!(MirrorCtx.Product, reference: "f-odd")
+
+      # A stored date-time outside the years an input shows opens as its text.
+      MirrorCtx.Product
+      |> Repo.get!(odd_id)
+      |> Ecto.Changeset.change(audited_at: ~N[-0001-01-01 00:00:00])
+      |> Repo.update!()
+
+      for {page, name} <- [{"edit", "product[audited_at]"}, {"show", "audited_at"}] do
+        assert {:ok, stored_view, _html} =
+                 live(conn, mirror_path(backend, "form", "products", "/#{odd_id}/#{page}"))
+
+        assert has_element?(stored_view, "input[name='#{name}'][value='-0001-01-01 00:00:00']")
+      end
+
+      # A year of more digits and a long number reach the backend, which answers with its own
+      # message or takes them: the form drops neither in silence.
+      {:ok, long_view, _html} = live(conn, mirror_path(backend, "form", "products", "/new"))
+      long_form = with_target(long_view, "#auix-product-new-modal [data-phx-component]")
+      long = %{"reference" => "f-long", "name" => "Long", "quantity_initial" => "1"}
+
+      render_click(long_form, "save", %{
+        "product" => Map.put(long, "released_on", "20245-01-15")
+      })
+
+      refute Repo.get_by(MirrorCtx.Product, reference: "f-long")
+
+      render_click(long_form, "save", %{
+        "product" => Map.put(long, "margin", "0." <> String.duplicate("1", 120))
+      })
+
+      assert_in_delta Repo.get_by!(MirrorCtx.Product, reference: "f-long").margin, 0.1111, 0.001
+
       assert product.units_per_box == 12
       assert product.margin == 0.25
       assert Decimal.equal?(product.list_price, Decimal.new("9.99"))
@@ -155,7 +210,8 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
                "Reference",
                "Name",
                "Description",
-               "Quantity At Hand"
+               "Quantity At Hand",
+               "Product Location Id"
              ]
 
       assert has_element?(view, @first_show_link)
@@ -233,6 +289,10 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       submit_edit(view, second_location.id)
       assert_edited(second.id, second_location.id)
     end)
+
+    check_a_save_writes_only_the_fields_the_form_offers_for_editi(conn)
+    check_a_control_of_the_host_s_own_reaches_the_save_under_a_na(conn)
+    check_a_form_that_submits_nothing_under_its_own_name_still_sa(conn)
   end
 
   test "a product is deleted from the index", %{conn: conn} do
@@ -278,6 +338,8 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
 
       assert has_element?(view, "#auix-product-form .auix-error-message")
     end)
+
+    check_a_changeset_error_lists_its_message_whatever_placeholde()
   end
 
   test "form inputs and show inputs carry the classes the theme targets", %{conn: conn} do
@@ -552,6 +614,19 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       assert checked_values(view) == []
       assert toggle_state(view) == :none
 
+      # Toggle-all applies only to a multiple select or many-to-many of the form; any other name
+      # selects nothing, instead of crashing the view.
+      for name <- ["reference", "not_a_field_of_any_resource"] do
+        view
+        |> element("#auix-product-form")
+        |> render_change(%{
+          "_target" => ["auix_toggle_all__#{name}"],
+          "auix_toggle_all__#{name}" => "true"
+        })
+      end
+
+      assert checked_values(view) == []
+
       {:ok, view, _html} =
         live(conn, mirror_path(backend, "form", "products", "/#{two.id}/show"))
 
@@ -683,12 +758,21 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       upload_file(view, :image, "cancel.png", "cancel-me")
       assert has_element?(view, ".auix-upload-entry")
 
+      # A field the form has no upload for cancels nothing, instead of crashing the view.
+      view
+      |> element("button[phx-click='auix_cancel_upload']")
+      |> render_click(%{"field" => "not_an_upload"})
+
+      assert has_element?(view, ".auix-upload-entry")
+
       view
       |> element("button[phx-click='auix_cancel_upload']")
       |> render_click()
 
       refute has_element?(view, ".auix-upload-entry")
     end)
+
+    check_an_event_the_form_or_the_show_view_does_not_expect_or_a(conn)
   end
 
   test "a save persists what consume returns, keeps the stored value without a file, and aborts on an error",
@@ -719,6 +803,16 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       submit_upload(view, "error-upload")
       assert has_element?(view, "#flash-error", "bad file")
       assert Repo.get_by(MirrorCtx.Product, reference: "error-upload") == nil
+
+      # An upload field's value comes only from its consume: a value in the params is dropped.
+      stored = insert_product("stored-image", %{image: "stored-bytes"})
+      {:ok, view, _html} = live(conn, upload_path(backend, stored, "edit"))
+
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{"product" => %{"name" => "Renamed", "image" => "forged-bytes"}})
+
+      assert Repo.get!(MirrorCtx.Product, stored.id).image == "stored-bytes"
     end)
   end
 
@@ -768,9 +862,52 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       assert has_element?(view, "#{thumbnail} .auix-upload-file-name", "image.png")
       assert has_element?(view, "#{thumbnail} .auix-upload-file-meta", "PNG · 14 bytes")
       assert has_element?(view, "#{thumbnail} .auix-upload-file #{@download_button}")
+
+      # A field without an upload downloads nothing, instead of crashing the view.
+      view |> element(@download_button) |> render_click(%{"field" => "not_an_upload_field"})
+      refute_push_event(view, "auix_download", _)
+
       view |> element(@download_button) |> render_click()
       assert_push_event(view, "auix_download", %{name: "image.png", data: data})
       assert Base.decode64!(data) == "the-file-bytes"
+
+      # A field the handler hides with `:fields_to_reject` is not served either.
+      {_cid, _module, show_assigns, _private, _prints} =
+        :sys.get_state(view.pid).components
+        |> elem(0)
+        |> Map.values()
+        |> Enum.find(&is_map_key(elem(&1, 2).auix, :upload_downloadable))
+
+      show_socket = %Phoenix.LiveView.Socket{assigns: show_assigns}
+      hiding = put_in(show_socket.assigns.auix[:fields_to_reject], [:thumbnail])
+
+      refute BasicHelpers.download_upload(show_socket, "thumbnail") == show_socket
+      assert BasicHelpers.download_upload(hiding, "thumbnail") == hiding
+
+      # A file `downloadable?` withholds is not served when the event is sent without the button.
+      locked = insert_product("locked-file", %{thumbnail: "locked-bytes"})
+      {:ok, view, _html} = live(conn, upload_path(backend, locked, "show"))
+      refute has_element?(view, @download_button)
+
+      view
+      |> with_target("#auix-product-show-modal [data-phx-component]")
+      |> render_click("auix_download_upload", %{"field" => "thumbnail"})
+
+      refute_push_event(view, "auix_download", _)
+
+      # Nor is the file of a field the layout omits: it renders nothing.
+      hidden = insert_product("hidden-file", %{image: "hidden-bytes"})
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "index", "products", "/#{hidden.id}/edit"))
+
+      refute has_element?(view, "[data-upload-field='image']")
+
+      view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("auix_download_upload", %{"field" => "image"})
+
+      refute_push_event(view, "auix_download", _)
     end)
   end
 
@@ -805,12 +942,15 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       assert has_element?(view, "input[name='product[quantity_initial]']")
       assert has_element?(view, "input[name='product[quantity_initial]'][readonly]")
     end)
+
+    check_a_save_passes_a_field_a_renderer_of_the_host_s_own_writ(conn)
   end
 
   test "predefined renderers render in index, show and form", %{conn: conn} do
     each_backend(fn backend ->
       %{"id_test-1" => product} =
         create_sample_products(1, :test, %{
+          reference: "#3366ff",
           inactive: true,
           status: "shipped",
           quantity_at_hand: Decimal.new(50),
@@ -888,6 +1028,31 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
       assert has_element?(view, "#auix-product-show-modal .auix-show-field .auix-label", "URL")
       assert has_element?(view, "#auix-product-show-modal a.auix-url")
       assert has_element?(view, "#auix-product-show-modal span.auix-rating .auix-rating-star--on")
+
+      # A stored value with a scheme a link refuses shows as text, not as a link, and one that
+      # is no colour is not written into a style.
+      %{"id_script-1" => scripted} =
+        create_sample_products(1, :script, %{
+          description: "javascript:alert(1)",
+          reference: "red;position:fixed;inset:0"
+        })
+
+      {:ok, scripted_view, _html} =
+        live(
+          conn,
+          mirror_path(backend, "predefined-renderers", "products", "/#{scripted.id}/show")
+        )
+
+      refute has_element?(scripted_view, "#auix-product-show-modal a.auix-url")
+      refute has_element?(scripted_view, "span.auix-color[style*='position']")
+      assert has_element?(scripted_view, "span.auix-color", "red;position:fixed;inset:0")
+
+      assert has_element?(
+               scripted_view,
+               "#auix-product-show-modal .auix-show-field span",
+               "javascript:alert(1)"
+             )
+
       assert has_element?(view, "#auix-product-show-modal .auix-show-field .auix-label", "Rating")
 
       {:ok, view, _html} =
@@ -1343,5 +1508,340 @@ defmodule Aurora.UixWeb.Test.FormScenariosTest do
         ] do
       assert Renderers.resolve(skipped, :show, skipped_tables) == (&DefaultRenderer.render/1)
     end
+  end
+
+  # Sets `renderer` on the layout's own options of the field `key`, as `key: [renderer: ...]` in
+  # the layout does.
+  @spec layout_renderer(term(), atom(), function()) :: term()
+  defp layout_renderer(
+         %Aurora.Uix.Layout.Node.Field{key: key, field: field} = node,
+         key,
+         renderer
+       ),
+       do: %{node | overrides: %{renderer: renderer}, field: %{field | renderer: renderer}}
+
+  defp layout_renderer(%{children: children} = node, key, renderer) when is_list(children),
+    do: %{node | children: Enum.map(children, &layout_renderer(&1, key, renderer))}
+
+  defp layout_renderer(nodes, key, renderer) when is_list(nodes),
+    do: Enum.map(nodes, &layout_renderer(&1, key, renderer))
+
+  defp layout_renderer(node, _key, _renderer), do: node
+
+  # Part of "a product is edited from the index and from the show view".
+  @spec check_a_save_writes_only_the_fields_the_form_offers_for_editi(Plug.Conn.t()) :: term()
+  defp check_a_save_writes_only_the_fields_the_form_offers_for_editi(conn) do
+    each_backend(fn backend ->
+      %{"id_test-1" => product} =
+        create_sample_products(1, :test, %{cost: Decimal.new("5"), deleted: false})
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "form", "products", "/#{product.id}/edit"))
+
+      # `cost` is in no layout and `deleted` is disabled: a forged save does not write them.
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{
+        "product" => %{
+          "name" => "Saved name",
+          "quantity_initial" => "1",
+          "cost" => "999",
+          "deleted" => "true"
+        }
+      })
+
+      saved = Repo.get!(MirrorCtx.Product, product.id)
+      assert saved.name == "Saved name"
+      assert Decimal.equal?(saved.cost, Decimal.new("5"))
+      refute saved.deleted
+
+      # Fields the handler hides with `:fields_to_reject` are not written either.
+      {:ok, view, _html} = live(conn, mirror_path(backend, "hooks-form", "products", "/new"))
+
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{
+        "product" => %{
+          "reference" => "rejected-fields",
+          "name" => "Rejected fields",
+          "quantity_initial" => "1",
+          "rrp" => "77",
+          "list_price" => "88"
+        }
+      })
+
+      created = Repo.get_by!(MirrorCtx.Product, reference: "rejected-fields")
+      assert created.rrp == nil
+      assert created.list_price == nil
+
+      # A list the default renderer shows read-only is not written, even with a renderer the
+      # layouts share: the log says how to declare one that writes it in the form.
+      %{"id_labels-1" => labelled} =
+        create_sample_products(1, :labels, %{labels: [:fragile], cost: Decimal.new("5")})
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "renderers", "products", "/#{labelled.id}/edit"))
+
+      forged = %{"labels" => ["hazardous"], "quantity_initial" => "999", "cost" => "999"}
+
+      submit = fn ->
+        view |> element("#auix-product-form") |> render_submit(%{"product" => forged})
+      end
+
+      log = with_warning_level(fn -> capture_log(submit) end)
+
+      # Neither is a field the layout places read-only, or one it omits.
+      saved = Repo.get!(MirrorCtx.Product, labelled.id)
+      assert saved.labels == [:fragile]
+      assert saved.quantity_initial == labelled.quantity_initial
+      assert Decimal.equal?(saved.cost, Decimal.new("5"))
+      assert log =~ ~s(the save of :product dropped ["labels"])
+      assert log =~ "edit_renderer:"
+
+      # A many-to-many whose related resource the views do not register renders no input, and
+      # is not written.
+      supplier = Repo.insert!(%MirrorCtx.Supplier{name: "Forged supplier", country: "Country 1"})
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          mirror_path(backend, "predefined-renderers", "products", "/#{labelled.id}/edit")
+        )
+
+      refute has_element?(view, "[name^='product[suppliers]']")
+
+      view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("save", %{"product" => %{"suppliers" => [supplier.id]}})
+
+      assert MirrorCtx.Product
+             |> Repo.get!(labelled.id)
+             |> Repo.preload(:suppliers)
+             |> Map.fetch!(:suppliers) == []
+    end)
+  end
+
+  # Part of "custom renderers replace the field in index, show and form".
+  @spec check_a_save_passes_a_field_a_renderer_of_the_host_s_own_writ(Plug.Conn.t()) :: term()
+  defp check_a_save_passes_a_field_a_renderer_of_the_host_s_own_writ(conn) do
+    each_backend(fn backend ->
+      {:ok, view, _html} = live(conn, mirror_path(backend, "renderers", "products", "/new"))
+      %{socket: %{assigns: %{auix: auix}}} = :sys.get_state(view.pid)
+
+      form_auix = %{
+        configurations: auix.configurations,
+        resource_name: :product,
+        layout_tree: BasicHelpers.get_layout(auix, :product, :form),
+        entity: nil
+      }
+
+      # `name` has an edit renderer of its own and `reference` a renderer the layouts share:
+      # both write one input in their own shape. `inactive` renders with the default renderer,
+      # `deleted` with one of the library's catalog, and `labels` is only shown: they take the
+      # values their inputs submit, and a single input submits no list.
+      params = %{
+        "name" => %{"first" => "a"},
+        "reference" => %{"prefix" => "a"},
+        "inactive" => %{"x" => "1"},
+        "deleted" => %{"x" => "1"},
+        "labels" => [%{"x" => "1"}]
+      }
+
+      for filter <- [&FormParams.for_save/2, &FormParams.for_validate/2] do
+        assert filter.(form_auix, params) ==
+                 %{"name" => %{"first" => "a"}, "reference" => %{"prefix" => "a"}}
+
+        assert filter.(form_auix, %{"inactive" => ["true"], "deleted" => [1000]}) == %{}
+      end
+
+      # While the form validates, a plain field the layout does not place is kept for the
+      # host's own input; an association it does not place is not.
+      unplaced = %{
+        "units_per_box" => "5",
+        "suppliers" => [""],
+        "product_barcode" => %{"code" => "x"}
+      }
+
+      assert FormParams.for_validate(form_auix, unplaced) == %{"units_per_box" => "5"}
+
+      # A `renderer:` the form layout sets on a field is declared for the form too.
+      in_layout = %{
+        form_auix
+        | layout_tree:
+            layout_renderer(form_auix.layout_tree, :labels, &RenderersVariant.edit_marker/1)
+      }
+
+      assert FormParams.for_save(in_layout, %{"labels" => ["hazardous"]}) ==
+               %{"labels" => ["hazardous"]}
+
+      # Whatever reaches an input renders: a value it cannot show is no value.
+      form = with_target(view, "#auix-product-new-modal [data-phx-component]")
+
+      for value <- [%{"x" => "1"}, [1000], [true], [%{"x" => "1"}]],
+          key <- ["inactive", "deleted", "labels", "quantity_initial"] do
+        assert is_binary(render_click(form, "validate", %{"product" => %{key => value}})),
+               "#{key} #{inspect(value)}"
+      end
+    end)
+  end
+
+  # Part of "a product is edited from the index and from the show view".
+  @spec check_a_control_of_the_host_s_own_reaches_the_save_under_a_na(Plug.Conn.t()) :: term()
+  defp check_a_control_of_the_host_s_own_reaches_the_save_under_a_na(conn) do
+    Logger.configure(level: :warning)
+    on_exit(fn -> Logger.configure(level: :error) end)
+
+    each_backend(fn backend ->
+      path = mirror_path(backend, "hooks-form", "products")
+      {:ok, view, _html} = live(conn, "#{path}/new")
+      reference = "host-control-#{backend.name}"
+
+      # Two submit buttons of the host's own, named under the form: `product[_send_now]` and
+      # `product[send_now]`.
+      log =
+        capture_log(fn ->
+          view
+          |> with_target("#auix-product-new-modal [data-phx-component]")
+          |> render_click("save", %{
+            "product" => %{
+              "reference" => reference,
+              "name" => "Host control",
+              "quantity_initial" => "1",
+              "_send_now" => "true",
+              "send_now" => "true"
+            }
+          })
+        end)
+
+      assert log =~ ~s(the save of :product dropped the submitted keys ["send_now"])
+      assert log =~ "product[_send_now]"
+
+      assert %{description: ~s(_send_now: "true", send_now: nil)} =
+               Repo.get_by!(MirrorCtx.Product, reference: reference)
+
+      # A form opened at its own URL has no page to go back to: the save returns to the index.
+      assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:path) == path
+    end)
+  end
+
+  # Part of "a product is edited from the index and from the show view".
+  @spec check_a_form_that_submits_nothing_under_its_own_name_still_sa(Plug.Conn.t()) :: term()
+  defp check_a_form_that_submits_nothing_under_its_own_name_still_sa(conn) do
+    each_backend(fn backend ->
+      %{"id_test-1" => product} = create_sample_products(1, :test)
+      path = mirror_path(backend, "hooks-form", "products")
+      {:ok, view, _html} = live(conn, "#{path}/#{product.id}/edit")
+
+      # The handler's `auix_save_entity/2` runs with empty params, and the view leaves the form.
+      view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("save", %{})
+
+      assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:path) == path
+    end)
+  end
+
+  # Part of "an upload field renders its file input, lists a selected file and canc".
+  @spec check_an_event_the_form_or_the_show_view_does_not_expect_or_a(Plug.Conn.t()) :: term()
+  defp check_an_event_the_form_or_the_show_view_does_not_expect_or_a(conn) do
+    each_backend(fn backend ->
+      product = insert_product("events-alive", %{})
+
+      # A save closes the form, so each event gets a form of its own, sent to the form component.
+      for {event, params} <- [
+            {"no_such_event", %{}},
+            {"save", %{"product" => "x"}},
+            {"validate", %{"product" => "x"}},
+            {"switch_section", %{"tab-id" => 1}},
+            {"switch_section", %{}},
+            {"auix_cancel_upload", %{"field" => "x"}},
+            {"auix_cancel_upload", %{"field" => "image", "ref" => "no-such-ref"}},
+            {"auix_cancel_upload", %{"field" => "__phoenix_refs_to_names__", "ref" => "x"}},
+            {"validate", %{}},
+            {"validate", %{"_target" => ["x"]}},
+            {"validate", %{"product" => %{"name" => %{"a" => "b"}}}},
+            {"save", %{"product" => %{"name" => %{"a" => "b"}}}},
+            # A list where the input takes one value.
+            {"validate", %{"product" => %{"name" => [nil]}}},
+            {"validate", %{"product" => %{"name" => [300]}}},
+            # A primary key, or a key of the form library, that is not a single value.
+            {"validate", %{"product" => %{"id" => %{"a" => "b"}}}},
+            {"validate", %{"product" => %{"id" => [%{"a" => "b"}]}}},
+            {"validate", %{"product" => %{"id" => [nil]}}},
+            {"validate", %{"product" => %{"_index" => %{"a" => 1}, "_union_type" => [%{}]}}},
+            {"validate", %{"product" => %{"_persistent_id" => %{"a" => 1}}}},
+            {"save", %{"product" => %{"name" => [true]}}},
+            # A toggle-all of a field the form does not toggle, and fields its layout does not
+            # place.
+            {"validate", %{"_target" => ["auix_toggle_all__suppliers"], "product" => %{}}},
+            {"validate", %{"product" => %{"suppliers" => [""]}}},
+            {"validate", %{"product" => %{"product_barcode" => %{"code" => "x"}}}},
+            # A number longer than its parser reads, for a float the form renders no input for.
+            {"validate", %{"product" => %{"margin" => String.duplicate("9", 310)}}},
+            {"validate", %{"product" => %{"margin" => [String.duplicate("9", 310)]}}},
+            {"validate", %{"product" => %{"margin" => Integer.pow(10, 400)}}},
+            {"auix_download_upload", %{}},
+            {"read_indexed_entry", %{"page" => "1", "index" => %{}}}
+          ] do
+        {:ok, form_view, _html} = live(conn, upload_path(backend, product, "edit"))
+        form = with_target(form_view, "#auix-product-edit-modal [data-phx-component]")
+
+        assert is_binary(render_click(form, event, params)), "#{event} #{inspect(params)}"
+      end
+
+      # The events reach the form: a valid one changes it.
+      {:ok, form_view, _html} = live(conn, upload_path(backend, product, "edit"))
+
+      form_view
+      |> with_target("#auix-product-edit-modal [data-phx-component]")
+      |> render_click("validate", %{"product" => %{"name" => "Reached the form"}})
+
+      assert has_element?(form_view, "input[name='product[name]'][value='Reached the form']")
+
+      # A hook can push an event value that is not a map.
+      form_module =
+        form_view.module |> Module.split() |> Enum.drop(-1) |> Kernel.++(["FormComponent"])
+
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, auix: %{}}}
+
+      for event <- ["save", "validate"] do
+        assert {:noreply, ^socket} = Module.concat(form_module).handle_event(event, "x", socket)
+      end
+
+      for {event, params} <- [
+            {"no_such_event", %{}},
+            {"auix_open", %{}},
+            {"auix_open", %{"action" => "x"}},
+            {"auix_route_back", %{}},
+            {"switch_section", %{"tab-id" => 1}},
+            {"auix_download_upload", %{}}
+          ] do
+        {:ok, show_view, _html} = live(conn, upload_path(backend, product, "show"))
+        show = with_target(show_view, "#auix-product-show-modal [data-phx-component]")
+
+        assert is_binary(render_click(show, event, params)), "#{event} #{inspect(params)}"
+      end
+    end)
+  end
+
+  # Part of "a blank required field keeps the form open and marks the field".
+  @spec check_a_changeset_error_lists_its_message_whatever_placeholde() :: term()
+  defp check_a_changeset_error_lists_its_message_whatever_placeholde do
+    changeset =
+      %MirrorCtx.Product{}
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.add_error(:name, "has %{count} parts, not %{no_such_option_here}",
+        count: 2
+      )
+      |> Ecto.Changeset.add_error(:cost, "must be greater than %{number}",
+        number: Decimal.new("0.5")
+      )
+
+    # A placeholder that names no option, which a message echoing the user's text can hold, is
+    # left as it is, and an option prints as text.
+    assert changeset |> BasicHelpers.format_changeset_errors() |> Enum.sort() == [
+             "cost: must be greater than 0.5",
+             "name: has 2 parts, not %{no_such_option_here}"
+           ]
   end
 end

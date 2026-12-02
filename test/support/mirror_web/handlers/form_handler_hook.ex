@@ -13,6 +13,13 @@ defmodule Aurora.UixWeb.Test.Mirror.Handlers.FormHandlerHook do
     {:ok, auix.entity}
   end
 
+  # Reads two controls of its own, and records what it received of each.
+  def auix_save_entity(%{assigns: %{action: :new}} = socket, %{"_send_now" => send_now} = params) do
+    description = "_send_now: #{inspect(send_now)}, send_now: #{inspect(params["send_now"])}"
+
+    super(socket, params |> Map.delete("_send_now") |> Map.put("description", description))
+  end
+
   def auix_save_entity(socket, entity_params), do: super(socket, entity_params)
 
   @impl Phoenix.LiveComponent

@@ -77,7 +77,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
     ~H"""
       <.auix_link :if={@auix[:layout_type] == :form
             && BasicHelpers.primary_key_value(@auix.entity, @auix.primary_key) != nil}
-          navigate={"#{@auix.association.related_parsed_opts.index_new_link}?related_key=#{@auix.association.related_key}&parent_id=#{Map.get(@auix.entity, @auix.association.owner_key)}"}
+          navigate={"#{@auix.association.related_parsed_opts.index_new_link}?related_key=#{@auix.association.related_key}&parent_id=#{BasicHelpers.query_value(Map.get(@auix.entity, @auix.association.owner_key))}"}
           name={"auix-new-#{@auix.association.parsed_opts.module}__#{@field.key}-#{@auix.layout_type}"}>
         <.action_icon icon={@icon} class="auix-icon-size-button" />
       </.auix_link>
@@ -102,7 +102,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
     assigns = Map.put(assigns, :icon, resolve_icon(assigns, :default_row_show))
 
     ~H"""
-      <.auix_link class="auix-index-row-action" navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{elem(@auix.row_info, 0)}/show"}
+      <.auix_link class="auix-index-row-action" navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{BasicHelpers.path_segment(elem(@auix.row_info, 0))}/show"}
         name={"auix-show-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}
         title={dt("Show")} aria-label={dt("Show")}>
           <.action_icon icon={@icon} class="auix-icon-info" />
@@ -126,7 +126,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
     assigns = Map.put(assigns, :icon, resolve_icon(assigns, :default_row_edit))
 
     ~H"""
-      <.auix_link class="auix-index-row-action" navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{elem(@auix.row_info, 0)}/edit?related_key=#{@auix.association.related_key}&parent_id=#{Map.get(@auix.entity, @auix.association.owner_key)}"}
+      <.auix_link class="auix-index-row-action" navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{BasicHelpers.path_segment(elem(@auix.row_info, 0))}/edit?related_key=#{@auix.association.related_key}&parent_id=#{BasicHelpers.query_value(Map.get(@auix.entity, @auix.association.owner_key))}"}
       name={"auix-edit-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}
       title={dt("Edit")} aria-label={dt("Edit")}>
           <.action_icon icon={@icon} class="auix-icon-safe" />
@@ -153,11 +153,8 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
 
     ~H"""
       <.link class="auix-index-row-action"
-        phx-click={JS.push("delete",
-            value: %{id: elem(@auix.row_info, 0),
-              context: @auix.association.related_resource_config.context,
-              get_function: inspect(@auix.association.related_parsed_opts.get_function),
-              delete_function: inspect(@auix.association.related_parsed_opts.delete_function)}
+        phx-click={JS.push("auix_delete_child",
+            value: %{id: elem(@auix.row_info, 0), association: @auix.association.field_key}
           )
           |> uix_hide(uix_id_selector(elem(@auix.row_info, 0)))}
         name={"auix-delete-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}

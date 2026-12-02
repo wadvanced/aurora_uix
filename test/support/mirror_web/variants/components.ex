@@ -5,6 +5,8 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Components do
   ## Key Features
 
   - Declares the product index with five items per page and the default layouts
+  - Gives the product a resource `where` that the index layout's `where` replaces: the components
+    read the active products, as the index lists them
   - Generates the views its scenarios mount
 
   ## Key Constraints
@@ -27,10 +29,15 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Components do
     quote do
       use Aurora.UixWeb.Test.Mirror, unquote(opts)
 
-      mirror_resource(:product)
+      mirror_resource :product do
+        where([{:inactive, true}])
+      end
 
       auix_create_ui do
-        index_columns(:product, [:reference, :name], pagination_items_per_page: 5)
+        index_columns(:product, [:reference, :name],
+          pagination_items_per_page: 5,
+          where: [{:inactive, false}]
+        )
       end
     end
   end

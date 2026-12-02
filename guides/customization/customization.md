@@ -2,6 +2,17 @@
 
 Aurora UIX generates complete CRUD UIs out of the box — this hub catalogs every mechanism for making that generated UI **look and behave like your application**. Each section gives you just enough to recognize the right tool; depth lives in the linked guides.
 
+## In this guide
+
+1. [Theming & Styling](#1-theming-styling): variables, theme modules, style bridges, class overrides
+2. [Replacing Components at Runtime](#2-replacing-components-at-runtime)
+3. [Custom Field Rendering](#3-custom-field-rendering)
+4. [Customizing Actions](#4-customizing-actions)
+5. [Customizing LiveView Behavior](#5-customizing-liveview-behavior)
+6. [Field and Resource Options Reference](#6-field-and-resource-options-reference)
+7. [Deep Extension Points](#7-deep-extension-points)
+8. [Internationalization](#8-internationalization)
+
 ## At a glance
 
 | I want to… | Mechanism | Guide |
@@ -13,7 +24,7 @@ Aurora UIX generates complete CRUD UIs out of the box — this hub catalogs ever
 | Render one field differently | Field `renderer:` option | [Predefined Renderers](predefined_renderers.md) |
 | Add/remove/replace action buttons | Action operations | [Custom Actions](custom_actions.md) |
 | Hook into mount/save/events | Handler modules (`auix_*` callbacks) | [Handlers and Events](../core/handlers.md) |
-| Share metadata and layouts, reuse modules | `auix_resource/1`, `include:`, `use:` | [Organizing Modules](../core/organizing_modules.md) |
+| Share metadata and layouts, reuse modules | `auix_resource/1`, `include:`, `use:` | [Reusing Resource Metadata and Layouts](../core/organizing_modules.md) |
 | Connect another data source | Custom backends | [Custom Backends](../advanced/custom_backends.md) |
 
 ## 1. Theming & Styling
@@ -136,6 +147,6 @@ Options of the resource itself that shape its index list (an `index_columns` lay
 - [Overriding Components](overriding_components.md)
 - [Predefined Renderers](predefined_renderers.md)
 - [Custom Actions](custom_actions.md)
-- [Organizing Modules](../core/organizing_modules.md)
+- [Reusing Resource Metadata and Layouts](../core/organizing_modules.md)
 - [Advanced Usage](../advanced/advanced_usage.md)
 - [Custom Backends](../advanced/custom_backends.md)

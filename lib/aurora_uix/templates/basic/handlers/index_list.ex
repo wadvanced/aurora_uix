@@ -99,7 +99,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
   ## Returns
   `{:noreply, Socket.t()}` - Updated socket.
   """
-  @spec handle_event(binary(), map(), Socket.t()) :: {:noreply, Socket.t()}
+  @spec handle_event(binary(), term(), Socket.t()) :: {:noreply, Socket.t()}
+  # Event values that are not a map do not come from this page.
+  def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
+
   def handle_event(
         "filter-toggle",
         _params,
@@ -111,14 +114,15 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
   def handle_event(
         "filters-clear",
         _params,
-        %{assigns: %{auix: %{filters: filters}}} = socket
+        %{assigns: %{auix: %{filters: filters} = auix}} = socket
       ) do
-    {:noreply,
-     filters
-     |> Enum.reduce(socket, fn {key, _filter}, acc_socket ->
-       update_filter(acc_socket, key, %{condition: :eq, from: nil, to: nil})
-     end)
-     |> assign_filters_selected_count()}
+    filters =
+      Map.new(filters, fn {key, filter} ->
+        condition = auix |> filterable_field(key) |> Kernel.||(%{}) |> Filter.default_condition()
+        {key, Filter.change(filter, %{condition: condition, from: nil, to: nil})}
+      end)
+
+    {:noreply, socket |> put_filters(filters) |> assign_filters_selected_count()}
   end
 
   def handle_event(
@@ -195,12 +199,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
         %{"_target" => ["filter_condition__" <> filter_key = condition_key]} = params,
         socket
       ) do
-    socket =
-      update_filter(socket, filter_key, %{
-        condition: params |> Map.get(condition_key) |> String.to_existing_atom()
-      })
-
-    {:noreply, socket}
+    {:noreply, update_filter(socket, filter_key, %{condition: Map.get(params, condition_key)})}
   end
 
   def handle_event(
@@ -273,7 +272,16 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
   def handle_event("index-layout-change", _params, socket), do: {:noreply, socket}
 
-  def handle_event("selected-toggle_all", params, socket) do
+  # A toggle-all reads every page; one already running is not started again.
+  def handle_event(
+        "selected-toggle_all",
+        _params,
+        %{assigns: %{auix: %{selection: %{toggle_all_mode: mode}}}} = socket
+      )
+      when mode != :none,
+      do: {:noreply, socket}
+
+  def handle_event("selected-toggle_all", params, socket) when is_map(params) do
     state? = Map.get(params, "state", "false") == "true"
 
     {:noreply, assign_async_selected_toggle_all(socket, state?)}
@@ -283,9 +291,16 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
     {:noreply, cancel_async(socket, :auix_selection_toggle_all, :cancel)}
   end
 
-  def handle_event("selected-delete_all", _params, socket) do
-    {:noreply, assign_async_delete_all(socket)}
+  # Removing the action from the layout also refuses its event, which a client can still send.
+  def handle_event("selected-delete_all", _params, %{assigns: %{auix: auix}} = socket) do
+    if action?(auix, :index_selected_actions, :default_selected_delete_all),
+      do: {:noreply, assign_async_delete_all(socket)},
+      else: {:noreply, socket}
   end
+
+  # A list event whose parameters do not match, or a list the view does not hold (the child list of
+  # a one-to-many field), changes nothing.
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @doc """
   Handles the results of the selection async tasks.
@@ -328,7 +343,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
       case result do
         {:ok, deleted_ids} ->
           publish_deleted(auix, deleted_ids)
-          Selection.new()
+          # A toggle-all still reading the pages stays the one running.
+          struct(Selection.new(), %{toggle_all_mode: current_selection.toggle_all_mode})
 
         _error ->
           current_selection
@@ -342,8 +358,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
   end
 
   @doc """
-  Reads and deletes the record with `id`, publishes the deletion and re-reads the current page.
-  A refused delete leaves the list as it is.
+  Reads the record with `id` within the list's `where` (see `get_reachable/3`), deletes it,
+  publishes the deletion and re-reads the current page. A refused delete leaves the list as it
+  is. Without `:default_row_delete` among the row actions, nothing is deleted.
 
   ## Parameters
   - `socket` (Socket.t()) - Socket with the list `auix` assigns.
@@ -351,14 +368,17 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
   ## Returns
   `{Socket.t(), list()}` - Updated socket and the primary key values of the deleted record. The
-  list is empty when the record is gone or the backend refuses the delete, e.g. a policy or a
-  constraint error.
+  list is empty when the record is gone, the list cannot reach it, the layout removed the row
+  delete action, or the backend refuses the delete, e.g. a policy or a constraint error.
   """
   @spec delete(Socket.t(), term()) :: {Socket.t(), list()}
   def delete(%{assigns: %{auix: auix}} = socket, id) do
     get_opts = backend_socket_opts(socket, auix.get_function)
     delete_opts = backend_socket_opts(socket, auix.delete_function)
-    entity = apply_get_function(auix.get_function, id, get_opts)
+
+    entity =
+      if action?(auix, :index_row_actions, :default_row_delete),
+        do: get_reachable(socket, id, get_opts)
 
     case delete_selected(entity, auix.delete_function, delete_opts, auix.primary_key) do
       [] ->
@@ -373,6 +393,55 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
          |> assign_selected_states()
          |> refresh_current_page(), ids}
     end
+  end
+
+  @doc """
+  Reads the record with `id` through the get function, within the list's `where`: the `where`
+  of the resource or of the layout, and in an index component its `where` and `parent` inputs.
+  The get function stays the authority for reading one record, so the list function's own
+  filter does not apply. The filter bar and the pagination do not apply either, since they only
+  narrow what the user chose to see.
+
+  ## Parameters
+  - `socket` (Socket.t()) - Socket with the list `auix` assigns.
+  - `id` (term()) - Id of the record, as received from the client.
+  - `get_opts` (keyword()) - Options for the get function, such as `:preload`.
+
+  ## Returns
+  struct() | nil - The record, or `nil` when it does not exist or the `where` leaves it out.
+  """
+  @spec get_reachable(Socket.t(), term(), keyword()) :: struct() | nil
+  def get_reachable(%{assigns: %{auix: auix}}, id, get_opts),
+    do: apply_get_function(auix.get_function, id, reachable_opts(auix, get_opts))
+
+  @doc """
+  Tells whether `entity` is among the records `list_function` returns for `where`.
+
+  The primary key values of `entity` are added to `where`, so the query returns that record or
+  nothing. The result is still matched by primary key, so a list function that ignores the
+  `where` cannot vouch for another record.
+
+  ## Parameters
+  - `entity` (struct() | nil) - The record to check.
+  - `scope` (map()) - The list: `:list_function`, `:primary_key` and `:where`.
+  - `opts` (keyword()) - Options for the list function, such as `:actor` or `:paginate`.
+
+  ## Returns
+  boolean() - `true` when the list returns `entity`.
+  """
+  @spec reachable?(struct() | nil, map(), keyword()) :: boolean()
+  def reachable?(nil, _scope, _opts), do: false
+
+  def reachable?(entity, %{list_function: list_function} = scope, opts) do
+    primary_keys = List.wrap(scope.primary_key)
+    key_where = Enum.map(primary_keys, &{&1, Map.get(entity, &1)})
+    entity_key = BasicHelpers.primary_key_value(entity, primary_keys)
+    query_opts = Keyword.put(opts, :where, where_conditions(scope.where) ++ key_where)
+
+    list_function
+    |> apply_list_function(query_opts)
+    |> BasicHelpers.list_entries()
+    |> Enum.any?(&(BasicHelpers.primary_key_value(&1, primary_keys) == entity_key))
   end
 
   @doc """
@@ -404,16 +473,19 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
   Socket.t() - Updated socket.
   """
   @spec reset_selection(Socket.t()) :: Socket.t()
-  def reset_selection(socket) do
+  def reset_selection(%{assigns: %{auix: auix}} = socket) do
+    # A toggle-all still reading the pages stays the one running.
+    mode = auix |> Map.get(:selection, Selection.new()) |> Map.get(:toggle_all_mode)
+
     socket
-    |> assign_auix(:selection, Selection.new())
+    |> assign_auix(:selection, struct(Selection.new(), %{toggle_all_mode: mode}))
     |> assign_selected_states()
     |> refresh_current_page()
   end
 
   @doc """
   Moves the list to `page`. A different `items_per_page` switches the list to infinite scroll
-  and reloads it from the first page.
+  and reloads it from the first page, with the layout's `infinite_scroll_items_load` per page.
 
   ## Parameters
   - `socket` (Socket.t()) - Socket with the list `auix` assigns.
@@ -435,12 +507,12 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
     |> assign_selected_states()
   end
 
-  # This one will be triggered if the items_per_page is changed.
-  # That is a typical case when the elements are rendered in a small device, and fallback to infinity scroll.
-  def paginate(socket, _page, items_per_page) do
+  # Any other `items_per_page` switches to infinite scroll, as a small screen does. The size comes
+  # from the layout's `infinite_scroll_items_load`, never from the client's value.
+  def paginate(%{assigns: %{auix: auix}} = socket, _page, _items_per_page) do
     socket
     |> assign_auix(:initial_page, 1)
-    |> assign_auix(:per_page, items_per_page)
+    |> assign_auix(:per_page, auix.layout_options.infinite_scroll_items_load)
     |> put_in([Access.key!(:assigns), :auix, :layout_options, :pagination_disabled?], true)
     |> load_items()
   end
@@ -565,6 +637,31 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
   def where_conditions(condition), do: [condition]
 
+  # A larger page would overflow the query offset.
+  @max_page 2_147_483_647
+
+  @doc """
+  Reads a page number sent by the client, in an event or in the URL.
+
+  ## Parameters
+  - `page` (term()) - The page, such as `"3"`.
+
+  ## Returns
+  pos_integer() | nil - The page, or `nil` when it is not a whole number from `1` up to the
+  largest page a query offset can reach.
+  """
+  @spec page_number(term()) :: pos_integer() | nil
+  def page_number(page) when is_integer(page) and page in 1..@max_page, do: page
+
+  def page_number(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {number, ""} -> page_number(number)
+      _invalid -> nil
+    end
+  end
+
+  def page_number(_page), do: nil
+
   @doc """
   Returns the page before the current one, never below `1`.
 
@@ -613,6 +710,22 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
   defp unselect_deleted(socket, _event), do: socket
 
+  # Whether the layout, or a handler, kept the action `name` in `group`. A replaced action keeps
+  # its name; a removed one is gone.
+  @spec action?(map(), atom(), atom()) :: boolean()
+  defp action?(auix, group, name),
+    do: auix |> Map.get(group, []) |> Enum.any?(&(&1.name == name))
+
+  # The get options bounded by the list's `where` without the filter bar: the one `load_items/2`
+  # stored.
+  @spec reachable_opts(map(), keyword()) :: keyword()
+  defp reachable_opts(auix, get_opts) do
+    case auix.load_items_options |> Keyword.get(:where) |> where_conditions() do
+      [] -> get_opts
+      where -> Keyword.put(get_opts, :where, where)
+    end
+  end
+
   @spec delete_selected(struct() | nil, Aurora.Uix.Integration.Connector.t(), keyword(), list()) ::
           list()
   defp delete_selected(nil, _delete_function, _delete_opts, _primary_key), do: []
@@ -626,10 +739,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
   @spec prepare_initial_pagination(Socket.t(), map()) :: Socket.t()
   defp prepare_initial_pagination(%{assigns: %{auix: auix}} = socket, params) do
-    initial_page =
-      params
-      |> Map.get("page", "1")
-      |> String.to_integer()
+    initial_page = params |> Map.get("page") |> page_number() || 1
 
     per_page =
       if auix.layout_options.pagination_disabled?,
@@ -969,13 +1079,14 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
   defp assign_async_delete_all(%{assigns: %{auix: %{selection: selection} = auix}} = socket) do
     # Capture per-connector opts BEFORE start_async — the spawned task must not access
     # the socket from another process.
-    get_opts = backend_socket_opts(socket, auix.get_function)
+    get_opts = reachable_opts(auix, backend_socket_opts(socket, auix.get_function))
     delete_opts = backend_socket_opts(socket, auix.delete_function)
 
     get_function = auix.get_function
     delete_function = auix.delete_function
     primary_key = auix.primary_key
 
+    # A selected id can come from the client, so each one is read within the list's `where` again.
     function =
       fn ->
         selection.selected
@@ -1007,20 +1118,69 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
     assign_auix(socket, :filters_selected_count, Enum.count(filters))
   end
 
+  # The key and the condition come from the client, so only a filter the index offers, a
+  # `filterable?` index field, is changed, and only to one of that field's conditions. Anything
+  # else is ignored, and no atom is built from the client's strings.
   @spec update_filter(Socket.t(), binary(), map()) :: Socket.t()
-  defp update_filter(%{assigns: %{auix: %{filters: filters}}} = socket, filter_key, attrs) do
+  defp update_filter(%{assigns: %{auix: %{filters: filters} = auix}} = socket, filter_key, attrs) do
     filter_key = String.replace(filter_key, ~r/--\w+--/, "")
 
-    filters =
-      filters
-      |> Map.get(filter_key, Filter.new(filter_key))
-      |> Filter.change(attrs)
-      |> then(&Map.put(filters, filter_key, &1))
+    with %{} = field <- filterable_field(auix, filter_key),
+         %Filter{} = filter <- Map.get(filters, filter_key),
+         true <- filter_text?(attrs[:from]) and filter_text?(attrs[:to]),
+         true <-
+           BasicHelpers.input_text?(field, attrs[:from]) and
+             BasicHelpers.input_text?(field, attrs[:to]),
+         {:ok, attrs} <- filter_attrs(field, attrs) do
+      put_filters(socket, Map.put(filters, filter_key, Filter.change(filter, attrs)))
+    else
+      _refused -> socket
+    end
+  end
 
+  @spec put_filters(Socket.t(), map()) :: Socket.t()
+  defp put_filters(socket, filters) do
     socket
     |> put_in([Access.key!(:assigns), :auix, :filters], filters)
     |> assign_auix(:index_layout_form, to_form(filters))
   end
+
+  @spec filterable_field(map(), binary()) :: Aurora.Uix.Field.t() | nil
+  defp filterable_field(auix, key),
+    do:
+      Enum.find(
+        auix.index_fields,
+        &(&1.filterable? and is_atom(&1.key) and Atom.to_string(&1.key) == key)
+      )
+
+  # A condition sent by the client is matched against the field's own conditions by its text, and
+  # a value must be valid text without NUL, as the filter inputs send it: the database rejects
+  # anything else with an error instead of matching nothing.
+  @spec filter_attrs(Aurora.Uix.Field.t(), map()) :: {:ok, map()} | :error
+  defp filter_attrs(_field, %{from: from}) when not (is_binary(from) or is_nil(from)), do: :error
+  defp filter_attrs(_field, %{to: to}) when not (is_binary(to) or is_nil(to)), do: :error
+
+  defp filter_attrs(field, %{condition: condition} = attrs) when is_binary(condition) do
+    offered =
+      field
+      |> Filter.conditions()
+      |> Enum.find(fn {_label, value} -> to_string(value) == condition end)
+
+    case offered do
+      {_label, value} -> {:ok, %{attrs | condition: value}}
+      nil -> :error
+    end
+  end
+
+  defp filter_attrs(_field, %{condition: _condition}), do: :error
+  defp filter_attrs(_field, attrs), do: {:ok, attrs}
+
+  # Text the database can store: valid UTF-8 without NUL. Other values are checked by `filter_attrs`.
+  @spec filter_text?(term()) :: boolean()
+  defp filter_text?(text) when is_binary(text),
+    do: String.valid?(text) and not String.contains?(text, <<0>>)
+
+  defp filter_text?(_value), do: true
 
   @spec get_selected_filters(list()) :: list()
   defp get_selected_filters(filters) do
@@ -1037,6 +1197,10 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexList do
 
       {_key, %{condition: :in} = filter} ->
         is_nil(filter.from) or filter.from == ""
+
+      # The "-" option chooses no condition: the field does not filter.
+      {_key, %{condition: nil}} ->
+        true
 
       {_key, filter} ->
         is_nil(filter.from)

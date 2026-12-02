@@ -2,11 +2,16 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
   use Aurora.UixWeb.Test.UICase, :scenario_case
 
   import Ecto.Query, only: [from: 2]
+  import ExUnit.CaptureLog
 
   alias Aurora.Uix.Repo
+  alias Aurora.Uix.Templates.Basic.Handlers.FormParams
+  alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
   alias Aurora.Uix.Templates.Basic.Renderers.OneToMany
   alias Aurora.Uix.Test.MirrorCtx
   alias Phoenix.LiveViewTest.View
+
+  require Logger
 
   @location_select "select[name='product[product_location_id]']"
   @transactions_form "#auix-one_to_many-product__product_transactions-form"
@@ -146,6 +151,43 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
         )
 
       assert option_texts(view, @location_select, "test-name-many2-") == @where_names
+
+      # The options are the records the related resource's own `where` lists, plus the one the
+      # record already holds.
+      scoped = create_sample_product_locations(3, :test)
+
+      %{"id_scoped-1" => holding} =
+        create_sample_products(1, :scoped, %{product_location_id: scoped["id_3"].id})
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "options", "products", "/#{holding.id}/edit"))
+
+      for {key, listed?} <- [{"id_1", true}, {"id_2", true}, {"id_3", true}] do
+        option = "#{@location_select} option[value='#{scoped[key].id}']"
+        assert has_element?(view, option) == listed?, "edit #{key}"
+      end
+
+      # The index column labels the record a row holds, as the show and the edit views do.
+      {:ok, index_view, _html} = live(conn, mirror_path(backend, "options", "products"))
+      assert has_element?(index_view, "td", scoped["id_3"].name)
+      refute has_element?(index_view, "td", scoped["id_3"].id)
+
+      # The filter of the column offers the records within the `where` only.
+      index_view |> element("[name='auix-filter_toggle_open']") |> render_click()
+
+      for {key, listed?} <- [{"id_1", true}, {"id_2", true}, {"id_3", false}] do
+        option =
+          "select[name='filter_from__product_location_id'] option[value='#{scoped[key].id}']"
+
+        assert has_element?(index_view, option) == listed?, "filter #{key}"
+      end
+
+      {:ok, view, _html} = live(conn, mirror_path(backend, "options", "products", "/new"))
+
+      for {key, listed?} <- [{"id_1", true}, {"id_2", true}, {"id_3", false}] do
+        option = "#{@location_select} option[value='#{scoped[key].id}']"
+        assert has_element?(view, option) == listed?, "new #{key}"
+      end
 
       {:ok, view, _html} =
         live(conn, mirror_path(backend, "many-to-one-queries", "products", "/new"))
@@ -363,6 +405,9 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
       assert has_element?(view, "#{@transactions_show} .auix-items-table-empty")
     end)
+
+    check_a_one_to_many_child_delete_ignores_client_functions_rec(conn)
+    check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(conn)
   end
 
   test "metadata query_opts and layout options order and filter a one-to-many list", %{conn: conn} do
@@ -371,6 +416,18 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
       {:ok, view, _html} =
         live(conn, mirror_path(backend, "one-to-many", "products", "/#{product.id}/show"))
+
+      # The list's state lives in the show view: a list event sent to its rows changes nothing.
+      rows = with_target(view, "div[name='auix-one_to_many-product'] [data-phx-component]")
+
+      for {event, params} <- [
+            {"filter-toggle", %{}},
+            {"pagination_next", %{}},
+            {"selected-toggle_all", %{"state" => "true"}},
+            {"delete", %{"id" => product.id}}
+          ] do
+        assert is_binary(render_click(rows, event, params)), "#{event}"
+      end
 
       quantities =
         view
@@ -764,6 +821,28 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       |> render_submit()
 
       assert join_row_count() == 7
+
+      # A supplier the suppliers' own `where` leaves out is no candidate, and toggle-all does
+      # not select it, unless the product already holds it.
+      outside = Repo.insert!(%MirrorCtx.Supplier{name: "Outside", country: "Abroad"})
+
+      {:ok, view, _html} = live(conn, new_path)
+      assert options_count(view) == 4
+      toggle_all(view, "true")
+      assert view |> checked_ids() |> Enum.sort() == all_ids
+
+      {:ok, _} =
+        product_1
+        |> Repo.preload(:suppliers)
+        |> then(&MirrorCtx.update_product(&1, %{"suppliers" => [outside.id]}))
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "many-to-many", "products", "/#{product_1.id}/edit"))
+
+      assert options_count(view) == 5
+      assert checked_ids(view) == [outside.id]
+      toggle_all(view, "true")
+      assert view |> checked_ids() |> Enum.sort() == Enum.sort([outside.id | all_ids])
     end)
   end
 
@@ -892,6 +971,9 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
       assert has_element?(view, "div.auix-show-container input[name='notes'][value='note 1']")
     end)
+
+    check_a_save_writes_only_the_embed_fields_the_embed_layout_of(conn)
+    check_an_embed_value_no_input_of_the_form_sends_changes_nothi(conn)
   end
 
   test "an embeds-many lists its entries and opens expanded", %{conn: conn} do
@@ -907,6 +989,18 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
         live(conn, mirror_path(backend, "embeds", "products", "/#{product.id}/show"))
 
       assert has_element?(view, "div.auix-show-container a[name='auix-edit-product'] button")
+
+      # The show view lists the entries: the events of the form's entry list change nothing.
+      embeds = with_target(view, ".auix-embeds-many-container")
+
+      for {event, params} <- [
+            {"toggle-add-embeds", %{}},
+            {"validate", %{"email" => "x@y.z"}},
+            {"add-embeds-many", %{"email" => "x@y.z", "name" => "N"}},
+            {"remove-entry", %{"entry_index" => 0}}
+          ] do
+        assert is_binary(render_click(embeds, event, params)), event
+      end
 
       assert has_element?(
                view,
@@ -933,6 +1027,17 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       end
 
       refute has_element?(view, ".auix-embeds-many-container details[open]")
+
+      # The show view has no entries to remove, and an index that is not a number removes none.
+      embeds = with_target(view, ".auix-embeds-many-container")
+
+      for {event, params} <- [
+            {"remove-entry", %{"entry_index" => 0}},
+            {"remove-entry", %{"entry_index" => "0"}},
+            {"no_such_event", %{}}
+          ] do
+        assert is_binary(render_click(embeds, event, params)), "#{event} #{inspect(params)}"
+      end
 
       {:ok, view, _html} =
         live(conn, mirror_path(backend, "embeds", "products", "/#{product.id}/edit"))
@@ -985,7 +1090,7 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
                "div[name='auix-embeds_many-footer_actions'] button span.hero-plus"
              )
 
-      assert has_element?(view, "#auix-remove-button-0 button span.hero-x-mark")
+      assert has_element?(view, "#auix-remove-button-product_contacts-0 button span.hero-x-mark")
 
       view
       |> element(
@@ -1038,14 +1143,25 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       {:ok, view, _html} = live(conn, edit_path)
 
       # Removing the first saved entry keeps the second one, in the form and once saved (#634)
-      view |> element("#auix-remove-button-0 button") |> render_click()
+      view |> element("#auix-remove-button-product_contacts-0 button") |> render_click()
 
       view
-      |> element("#auix-remove-button-0 .auix-confirm-button--actions button:first-of-type")
+      |> element(
+        "#auix-remove-button-product_contacts-0 .auix-confirm-button--actions button:first-of-type"
+      )
       |> render_click()
 
       assert has_element?(view, "input[name='product[contacts][0][email]'][value='b@test.com']")
       refute has_element?(view, "input[name='product[contacts][1][email]']")
+      kept_id = Enum.find(created.contacts, &(&1.email == "b@test.com")).id
+      removed_id = Enum.find(created.contacts, &(&1.email == "a@test.com")).id
+
+      # An entry added in the same edit, as the form holds it once it has validated.
+      view
+      |> form("#auix-product-form")
+      |> render_change(%{product: %{contacts: %{"1" => %{email: "n@test.com", name: "N"}}}})
+
+      assert has_element?(view, "input[name='product[contacts][1][email]'][value='n@test.com']")
 
       view
       |> form("#auix-product-form")
@@ -1059,27 +1175,31 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       edited = Repo.get!(MirrorCtx.Product, created.id)
       assert edited.name == "Two embeds edited"
       assert edited.packaging.material == :bag
-      assert Enum.map(edited.contacts, & &1.email) == ["b@test.com"]
+      # The entry left is the stored one, under its own key, and the one added in the same edit
+      # is a new one, not the removed one.
+      assert [%{email: "b@test.com", id: ^kept_id}, %{email: "n@test.com", id: added_id}] =
+               edited.contacts
 
-      # Library defect on :ctx (#581): a validation error on a nested record exits the LiveView
-      # with a FunctionClauseError
-      if backend.name == :ash do
-        {:ok, view, _html} = live(conn, edit_path)
+      assert added_id not in [kept_id, removed_id]
 
-        view
-        |> form("#auix-product-form")
-        |> render_submit(%{
-          product: %{
-            name: "Invalid contact",
-            contacts: %{"0" => %{email: "not-an-email", name: "A"}}
-          }
-        })
+      # A validation error on a nested record keeps the form open with the error.
+      {:ok, view, _html} = live(conn, edit_path)
 
-        assert has_element?(view, "#auix-product-form")
-        assert has_element?(view, ".auix-flash--error")
-        assert Repo.get!(MirrorCtx.Product, created.id).name == "Two embeds edited"
-      end
+      view
+      |> form("#auix-product-form")
+      |> render_submit(%{
+        product: %{
+          name: "Invalid contact",
+          contacts: %{"0" => %{email: "not-an-email", name: "A"}}
+        }
+      })
+
+      assert has_element?(view, "#auix-product-form")
+      assert has_element?(view, ".auix-flash--error")
+      assert Repo.get!(MirrorCtx.Product, created.id).name == "Two embeds edited"
     end)
+
+    check_removing_the_last_embeds_many_entry_then_changing_and_s(conn)
   end
 
   @spec add_transaction(Plug.Conn.t(), View.t(), binary(), map()) :: View.t()
@@ -1174,5 +1294,401 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       toggle |> LazyHTML.attribute("class") |> to_string() =~ "auix-checkbox--mixed" -> :mixed
       true -> :none
     end
+  end
+
+  # Part of "a one-to-many list shows one row per child, and the empty state for no".
+  @spec check_a_one_to_many_child_delete_ignores_client_functions_rec(Plug.Conn.t()) :: term()
+  defp check_a_one_to_many_child_delete_ignores_client_functions_rec(conn) do
+    each_backend(fn backend ->
+      Process.register(self(), :auix_delete_probe)
+
+      [{_owner_key, owner}] = create_sample_products_with_transactions(1, 1, :owner)
+      [{_other_key, other}] = create_sample_products_with_transactions(1, 1, :other)
+
+      owner_query = from(t in MirrorCtx.ProductTransaction, where: t.product_id == ^owner.id)
+      other_query = from(t in MirrorCtx.ProductTransaction, where: t.product_id == ^other.id)
+
+      owner_txn = Repo.one!(owner_query)
+      other_txn = Repo.one!(other_query)
+
+      # A child the child resource's own `where` leaves out is no row of the list.
+      outside_txn =
+        Repo.insert!(%MirrorCtx.ProductTransaction{
+          product_id: owner.id,
+          type: "outside-where",
+          quantity: Decimal.new(-1),
+          cost: Decimal.new(1)
+        })
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "one-to-many", "products", "/#{owner.id}/edit"))
+
+      rows = "div[name='auix-one_to_many-product'] tbody tr"
+      assert has_element?(view, rows, owner_txn.type)
+      refute has_element?(view, rows, "outside-where")
+
+      # Nor does its delete reach it.
+      render_click(view, "auix_delete_child", %{
+        "id" => outside_txn.id,
+        "association" => "product_transactions"
+      })
+
+      assert Repo.get(MirrorCtx.ProductTransaction, outside_txn.id)
+
+      # A legacy "delete" carrying function references evaluates nothing and deletes nothing.
+      render_click(view, "delete", %{
+        "id" => owner_txn.id,
+        "get_function" => "send(:auix_delete_probe, :evaluated)",
+        "delete_function" => "nil"
+      })
+
+      refute_receive :evaluated, 200
+      assert Process.alive?(view.pid)
+      assert Repo.get(MirrorCtx.ProductTransaction, owner_txn.id)
+
+      # An unknown association deletes nothing.
+      render_click(view, "auix_delete_child", %{
+        "id" => owner_txn.id,
+        "association" => "does_not_exist"
+      })
+
+      assert Repo.get(MirrorCtx.ProductTransaction, owner_txn.id)
+
+      # A child of another parent deletes nothing.
+      render_click(view, "auix_delete_child", %{
+        "id" => other_txn.id,
+        "association" => "product_transactions"
+      })
+
+      assert Repo.get(MirrorCtx.ProductTransaction, other_txn.id)
+
+      # The child of the parent being edited still deletes.
+      render_click(view, "auix_delete_child", %{
+        "id" => owner_txn.id,
+        "association" => "product_transactions"
+      })
+
+      refute Repo.get(MirrorCtx.ProductTransaction, owner_txn.id)
+
+      # A child of the edited parent that the list's `where` leaves out deletes nothing.
+      %{id: location_id} = 1 |> create_sample_product_locations(:del) |> Map.fetch!("id_1")
+      located = create_sample_products(5, :test, %{product_location_id: location_id})
+      hidden = Map.fetch!(located, "id_test-5")
+      shown = Map.fetch!(located, "id_test-3")
+
+      {:ok, location_view, _html} =
+        live(
+          conn,
+          mirror_path(backend, "one-to-many", "product_locations", "/#{location_id}/edit")
+        )
+
+      render_click(location_view, "auix_delete_child", %{
+        "id" => hidden.id,
+        "association" => "products"
+      })
+
+      assert Repo.get(MirrorCtx.Product, hidden.id)
+
+      render_click(location_view, "auix_delete_child", %{
+        "id" => shown.id,
+        "association" => "products"
+      })
+
+      refute Repo.get(MirrorCtx.Product, shown.id)
+
+      # A list whose layout removed the row delete deletes nothing.
+      kept = Map.fetch!(located, "id_test-1")
+
+      {:ok, no_delete_view, _html} =
+        live(
+          conn,
+          mirror_path(backend, "one-to-many-actions", "product_locations", "/#{location_id}/edit")
+        )
+
+      list = "div[name='auix-one_to_many-product_location']"
+      assert has_element?(no_delete_view, "#{list} tbody tr a[name^='auix-edit-']")
+      refute has_element?(no_delete_view, "#{list} a[name^='auix-delete-']")
+
+      render_click(no_delete_view, "auix_delete_child", %{
+        "id" => kept.id,
+        "association" => "products"
+      })
+
+      assert Repo.get(MirrorCtx.Product, kept.id)
+
+      # A form layout that leaves the list out deletes nothing.
+      {:ok, no_list_view, _html} =
+        live(conn, mirror_path(backend, "many-to-one", "products", "/#{other.id}/edit"))
+
+      refute has_element?(no_list_view, "div[name='auix-one_to_many-product']")
+
+      render_click(no_list_view, "auix_delete_child", %{
+        "id" => other_txn.id,
+        "association" => "product_transactions"
+      })
+
+      assert Repo.get(MirrorCtx.ProductTransaction, other_txn.id)
+
+      Process.unregister(:auix_delete_probe)
+    end)
+  end
+
+  # Part of "a one-to-many list shows one row per child, and the empty state for no".
+  @spec check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(Plug.Conn.t()) :: term()
+  defp check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(conn) do
+    each_backend(fn backend ->
+      [{_mine_key, mine}] = create_sample_products_with_transactions(1, 1, :mine)
+      [{_victim_key, victim}] = create_sample_products_with_transactions(1, 1, :victim)
+      path = mirror_path(backend, "one-to-many", "products")
+
+      # A key that is no one-to-many parent key, such as the primary key, is ignored: the edit
+      # saves the record it opened.
+      {:ok, view, _html} =
+        live(conn, "#{path}/#{mine.id}/edit?related_key=id&parent_id=#{victim.id}")
+
+      view
+      |> form("#auix-product-form", product: %{name: "Saved mine", quantity_initial: "1"})
+      |> render_submit()
+
+      assert Repo.get!(MirrorCtx.Product, mine.id).name == "Saved mine"
+      assert Repo.get!(MirrorCtx.Product, victim.id).name == victim.name
+
+      # A new child takes its parent from the URL, whatever key the client submits.
+      child_path = mirror_path(backend, "one-to-many", "product_transactions")
+
+      {:ok, new_view, _html} =
+        live(conn, "#{child_path}/new?related_key=product_id&parent_id=#{mine.id}")
+
+      new_view
+      |> element("#auix-product_transaction-form")
+      |> render_submit(%{
+        "product_transaction" => %{
+          "product_id" => victim.id,
+          "type" => "test-type-parent",
+          "quantity" => "4",
+          "cost" => "1"
+        }
+      })
+
+      created = Repo.get_by!(MirrorCtx.ProductTransaction, type: "test-type-parent")
+      assert created.product_id == mine.id
+
+      # A key no one-to-many field of a registered resource keeps on the child is not taken
+      # from the URL either, and the log says why.
+      Logger.configure(level: :warning)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, _view, _html} =
+                   live(conn, "#{child_path}/new?related_key=type&parent_id=#{mine.id}")
+        end)
+
+      Logger.configure(level: :error)
+      assert log =~ "`related_key` and `parent_id` were ignored for a new :product_transaction"
+
+      # A parent the parent resource's own read does not return is not taken from the URL.
+      unknown = Ecto.UUID.generate()
+
+      {:ok, new_view, _html} =
+        live(conn, "#{child_path}/new?related_key=product_id&parent_id=#{unknown}")
+
+      new_view
+      |> element("#auix-product_transaction-form")
+      |> render_submit(%{
+        "product_transaction" => %{
+          "product_id" => mine.id,
+          "type" => "test-type-unknown",
+          "quantity" => "4",
+          "cost" => "1"
+        }
+      })
+
+      created = Repo.get_by!(MirrorCtx.ProductTransaction, type: "test-type-unknown")
+      assert created.product_id == mine.id
+
+      # The links send the value of the key the association keeps on the parent, which is not
+      # always its primary key: the parent is then read by that key, within its `where`.
+      {:ok, fresh_view, _html} = live(conn, "#{child_path}/new")
+      %{socket: socket} = :sys.get_state(fresh_view.pid)
+
+      by_reference =
+        update_in(
+          socket.assigns.auix.configurations.product.resource_config,
+          &with_owner_key(&1, :product_transactions, :reference)
+        )
+
+      blank = struct(socket.assigns.auix.entity.__struct__)
+
+      for {reference, expected} <- [{mine.reference, mine.reference}, {"no-such-reference", nil}] do
+        params = %{"related_key" => "product_id", "parent_id" => reference}
+        assigned = BasicHelpers.assign_new_entity(by_reference, params, blank)
+
+        assert assigned.assigns.auix.entity.product_id == expected, reference
+      end
+    end)
+  end
+
+  # Part of "an embeds-one renders and saves its nested fields".
+  @spec check_a_save_writes_only_the_embed_fields_the_embed_layout_of(Plug.Conn.t()) :: term()
+  defp check_a_save_writes_only_the_embed_fields_the_embed_layout_of(conn) do
+    each_backend(fn backend ->
+      [product] = create_sample_products_with_embeds(1)
+      path = mirror_path(backend, "embeds-expanded", "products")
+      {:ok, view, _html} = live(conn, "#{path}/#{product.id}/edit")
+
+      assert has_element?(view, "input[name='product[packaging][notes]'][readonly]")
+
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{
+        "product" => %{"packaging" => %{"material" => "bag", "notes" => "forged"}}
+      })
+
+      saved = Repo.get!(MirrorCtx.Product, product.id)
+      assert saved.packaging.material == :bag
+      assert saved.packaging.notes == "note 1"
+
+      # A new embed takes no read-only value.
+      {:ok, view, _html} = live(conn, "#{path}/new")
+
+      view
+      |> element("#auix-product-form")
+      |> render_submit(%{
+        "product" => %{
+          "reference" => "embed-new",
+          "name" => "Embed new",
+          "quantity_initial" => "1",
+          "packaging" => %{"material" => "crate", "notes" => "forged"}
+        }
+      })
+
+      created = Repo.get_by!(MirrorCtx.Product, reference: "embed-new")
+      assert created.packaging.material == :crate
+      assert created.packaging.notes == nil
+
+      # An embed whose form offers nothing for editing submits only its read-only values: a record
+      # without the embed gets none, and a record with it keeps its own.
+      %{socket: %{assigns: %{auix: auix}}} = :sys.get_state(view.pid)
+
+      form_auix = %{
+        configurations: auix.configurations,
+        resource_name: :product,
+        layout_tree: BasicHelpers.get_layout(auix, :product, :form),
+        fields_to_reject: [:material, :fragile],
+        entity: nil
+      }
+
+      params = %{"name" => "N", "packaging" => %{"material" => "bag", "notes" => "forged"}}
+
+      assert FormParams.for_save(form_auix, params) == %{"name" => "N"}
+
+      assert FormParams.for_save(%{form_auix | entity: saved}, params) ==
+               %{"name" => "N", "packaging" => %{"notes" => "note 1"}}
+    end)
+  end
+
+  # Part of "an embeds-one renders and saves its nested fields".
+  @spec check_an_embed_value_no_input_of_the_form_sends_changes_nothi(Plug.Conn.t()) :: term()
+  defp check_an_embed_value_no_input_of_the_form_sends_changes_nothi(conn) do
+    each_backend(fn backend ->
+      [product] = create_sample_products_with_embeds(1)
+      path = mirror_path(backend, "embeds-expanded", "products")
+      {:ok, view, _html} = live(conn, "#{path}/#{product.id}/edit")
+      form = with_target(view, "#auix-product-edit-modal [data-phx-component]")
+
+      # An embed without its id is the record's own embed while the form validates, as it is on
+      # a save; no value at all for an embed leaves the embed as it is.
+      # Inside an embed, the keys the form library reads as its own are text, the form type follows
+      # from the record, and the entries of a list come under their position.
+      for params <- [
+            %{"packaging" => %{"material" => "bag"}},
+            %{"packaging" => nil},
+            %{"packaging" => ""},
+            %{"contacts" => nil},
+            %{"packaging" => %{"_form_type" => "destroy"}},
+            %{"packaging" => %{"_form_type" => "nope", "_index" => %{"a" => 1}}},
+            %{"packaging" => %{"_form_type" => %{"a" => 1}, "_persistent_id" => %{"a" => 1}}},
+            %{"contacts" => %{"0" => %{"_persistent_id" => %{"a" => 1}, "email" => "a@b.c"}}},
+            %{"contacts" => %{"0" => %{"_form_type" => "destroy", "email" => "a@b.c"}}},
+            %{"contacts" => %{"abc" => %{"name" => "n"}, "-1" => %{"name" => "m"}}}
+          ] do
+        assert is_binary(render_click(form, "validate", %{"product" => params})), inspect(params)
+      end
+
+      # Entries that do not come under their position are not an emptied list: the save keeps
+      # the stored ones.
+      render_click(form, "save", %{
+        "product" => %{"packaging" => nil, "contacts" => %{"abc" => %{"name" => "n"}}}
+      })
+
+      saved = Repo.get!(MirrorCtx.Product, product.id)
+      assert saved.packaging.material == :box
+      assert saved.packaging.notes == "note 1"
+      assert length(saved.contacts) == 2
+    end)
+  end
+
+  # Part of "two embeds on one schema save in one submit".
+  @spec check_removing_the_last_embeds_many_entry_then_changing_and_s(Plug.Conn.t()) :: term()
+  defp check_removing_the_last_embeds_many_entry_then_changing_and_s(conn) do
+    each_backend(fn backend ->
+      [product] = create_sample_products_with_embeds(1)
+      path = mirror_path(backend, "embeds", "products", "/#{product.id}/edit")
+      {:ok, view, _html} = live(conn, path)
+
+      # Each removal leaves the entries not removed yet, and no removed one comes back.
+      for remaining <- [1, 0] do
+        view |> element("#auix-remove-button-product_contacts-0 button") |> render_click()
+
+        view
+        |> element(
+          "#auix-remove-button-product_contacts-0 .auix-confirm-button--actions button:first-of-type"
+        )
+        |> render_click()
+
+        assert has_element?(view, "input[name='product[contacts][0][email]']") == (remaining == 1)
+        refute has_element?(view, "input[name='product[contacts][#{remaining}][email]']")
+      end
+
+      # The field now renders one hidden input, which the form submits as "".
+      assert has_element?(view, "input[type='hidden'][name='product[contacts]']")
+      assert view |> form("#auix-product-form") |> render_change() |> is_binary()
+      assert has_element?(view, "input[type='hidden'][name='product[contacts]']")
+
+      # An entry added once every stored one is removed is a new one, not a removed one.
+      view
+      |> form("#auix-product-form")
+      |> render_change(%{product: %{contacts: %{"0" => %{email: "n@test.com", name: "N"}}}})
+
+      view |> form("#auix-product-form") |> render_submit()
+
+      assert [%{email: "n@test.com", id: added_id}] =
+               Repo.get!(MirrorCtx.Product, product.id).contacts
+
+      assert added_id not in Enum.map(product.contacts, & &1.id)
+
+      # Removing it, the only entry, saves an empty list.
+      {:ok, view, _html} = live(conn, path)
+      view |> element("#auix-remove-button-product_contacts-0 button") |> render_click()
+
+      view
+      |> element(
+        "#auix-remove-button-product_contacts-0 .auix-confirm-button--actions button:first-of-type"
+      )
+      |> render_click()
+
+      view |> form("#auix-product-form") |> render_submit()
+
+      assert Repo.get!(MirrorCtx.Product, product.id).contacts == []
+    end)
+  end
+
+  # The resource configuration with the one-to-many field keeping `owner_key` on its parent.
+  @spec with_owner_key(map(), atom(), atom()) :: map()
+  defp with_owner_key(resource_config, field_key, owner_key) do
+    field = resource_config.fields[field_key]
+    owned = %{field | data: Map.put(field.data, :owner_key, owner_key)}
+
+    %{resource_config | fields: Map.put(resource_config.fields, field_key, owned)}
   end
 end

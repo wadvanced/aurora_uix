@@ -47,6 +47,10 @@ defmodule Aurora.Uix.Integration.Crud do
   alias Aurora.Ctx.Pagination
   alias Aurora.Uix.Integration.Connector
 
+  require Logger
+
+  @unfit_value_inspect [limit: 10, printable_limit: 100]
+
   @crud_integration_modules Map.merge(
                               %{
                                 ash: Aurora.Uix.Integration.Ash.Crud,
@@ -495,7 +499,65 @@ defmodule Aurora.Uix.Integration.Crud do
   def apply_socket_opts(%Connector{type: type, crud_spec: crud_spec}, socket),
     do: get_crud_module(type).socket_opts(crud_spec, socket)
 
+  @doc """
+  Logs a warning for each value that a read could not cast to its field.
+
+  A backend calls it when such a read returns no records. Each warning names the value and the
+  `where` fields that carry it. It leaves out the query, and long values are cut.
+
+  ## Parameters
+
+  - `values` (list()) - The values the backend could not cast.
+  - `where` (list() | nil) - The `:where` conditions of the read.
+
+  ## Returns
+
+  `:ok`
+
+  ## Examples
+
+      iex> warn_unfit_values(["abc"], [{:units_per_box, :eq, "abc"}])
+      :ok
+      # logs: a read returned no records because the value "abc" does not fit :units_per_box ...
+  """
+  @spec warn_unfit_values(list(), list() | nil) :: :ok
+  def warn_unfit_values(values, where) do
+    conditions = List.wrap(where)
+
+    Enum.each(values, fn value ->
+      Logger.warning(
+        "aurora_uix: a read returned no records because the value " <>
+          inspect(value, @unfit_value_inspect) <>
+          " does not fit " <>
+          unfit_fields(conditions, value) <>
+          ". The value comes from a `where` the layout or resource configures, or from the filter bar."
+      )
+    end)
+  end
+
   ## PRIVATE
+
+  @spec unfit_fields(list(), term()) :: binary()
+  defp unfit_fields(conditions, value) do
+    keys =
+      for condition <- conditions,
+          value in condition_values(condition),
+          uniq: true,
+          do: elem(condition, 0)
+
+    case keys do
+      [] -> "its field"
+      keys -> Enum.map_join(keys, " or ", &inspect/1)
+    end
+  end
+
+  # A cast error reports either a whole list value or one of its elements.
+  @spec condition_values(term()) :: list()
+  defp condition_values({_key, :between, from, to}), do: [from, to]
+  defp condition_values({_key, _operator, values}) when is_list(values), do: [values | values]
+  defp condition_values({_key, _operator, value}), do: [value]
+  defp condition_values({_key, value}), do: [value]
+  defp condition_values(_condition), do: []
 
   # Resolves CRUD implementation module based on connector type.
   #

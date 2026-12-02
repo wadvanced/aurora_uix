@@ -10,7 +10,7 @@ The layout system gives you full control over UI structure. By default, Aurora U
 
 Each layout type determines how your resource's fields are presented:
 
-- **`index_columns`** — Selects which fields appear in the list (table) view and their order. Takes a list of field names, and a `do` block with a `card` that lays out the card view (see [Index Cards](#index-cards)). The table has no column for an association or embed field: naming one fails compilation.
+- **`index_columns`** — Selects which fields appear in the list and their order. The list shows each record as a table row and, where a table does not fit, as a card: below the 768px (mobile) breakpoint by default, or at every width on request. Takes a list of field names, and a `do` block with a `card` that lays out the card (see [Index Cards](#index-cards)). The table has no column for an association or embed field: naming one fails compilation.
 - **`edit_layout`** — Controls how fields are arranged when creating or editing a resource. Renders input fields with metadata options like `placeholder` and `required`.
 - **`show_layout`** — Specifies read-only detail view layout using the same resource metadata but rendered as static values.
 
@@ -304,7 +304,7 @@ Each layout type (`:index`, `:form`, `:show`) supports specific customization op
 
 #### Index Layout Options
 
-Controls list view pagination, titles, and row/header actions:
+Controls the list view: its pagination, titles, sorting and row and header actions. The same call also lays out the card of each record, through a `card` in its `do` block: see [Index Cards](#index-cards), below the options.
 
 ```elixir
 index_columns :product, [:reference, :name, :list_price],
@@ -326,7 +326,7 @@ index_columns :product, [:reference, :name, :list_price],
 - `:action_icons` — The icons of the default actions, by action name, such as `[default_new: "hero-sparkles"]`. Below the 640px breakpoint a default action button shows only its icon (see [Custom Actions › Action Icons](../customization/custom_actions.md#action-icons))
 - `:preload` — Associations the list loads besides the ones the layout renders, such as `[:category, posts: :author]`. It replaces the resource's `preload` for this layout (see [Index Query Options](resource_metadata.md#index-query-options))
 - `:order_by` — Initial sort order; uses `Aurora.Ctx.QueryBuilder` syntax on both backends. Clicking a sortable column header replaces it until the page is reloaded (see [Sorting](#sorting))
-- `:where` — Query filter; uses `Aurora.Ctx.QueryBuilder` syntax. Conditions submitted from the filter bar are added to it; they never replace it. An OR condition goes inside `:where` as a `dynamic/2` expression on Ecto resources; on Ash resources, filter in a custom read action (see [Custom Actions](ash_integration.md#custom-actions)). `:or_where` and `:select` are not index options
+- `:where` — Query filter; uses `Aurora.Ctx.QueryBuilder` syntax. Conditions submitted from the filter bar are added to it; they never replace it. An OR condition goes inside `:where` as a `dynamic/2` expression on Ecto resources; on Ash resources, filter in a custom read action (see [Custom Actions](ash_integration.md#custom-actions)). `:or_where` and `:select` are not index options. A record it leaves out does not open by URL and is not deleted (see [Index Query Options](resource_metadata.md#index-query-options))
 - `:infinite_scroll_items_load`, `:pages_bar_range_offset` — see [Pagination and Infinite Scroll](#pagination-and-infinite-scroll)
 - `:get_streams`, `:row_id` — see [Stream Functions](#stream-functions)
 
@@ -348,7 +348,7 @@ layout option `sort_disabled?: true` turns user sorting off for the whole index.
     <img src="./images/features/index_in_use-desktop.png" width="600" alt="Product list with the filter bar open, the Name column sorted, two rows selected with a delete selected button, and the page bar under the rows"/>
 </div>
 
-From the 768px breakpoint up, a list of more than one page has a page bar under its rows. A number
+From the 768px breakpoint up (wider than mobile), a list of more than one page has a page bar under its rows. A number
 below a page link counts the rows selected on that page. Below the breakpoint there is no page bar.
 
 The list scrolls without pages in two cases:
@@ -405,7 +405,9 @@ Two index options replace functions the list uses to render its
 
 #### Index Cards
 
-Below the 768px breakpoint the index shows one card per record instead of a table row. Without
+A card shows one record as a small block of its own: a header with the title, the subtitle and the
+row actions, and the fields below it. The index shows cards where a table does not fit, which by
+default is below the 768px (mobile) breakpoint, and the table from there up; `show_on: :all` shows the cards at every width instead. Without
 any configuration the card is derived from the columns: the first column is the title, and the
 others follow as `label · value` rows.
 
@@ -429,7 +431,7 @@ With `show_on: :all` the cards also fill a wide screen, as a grid:
 **Card options:**
 - `:title` — The card title: a field, a text, or a named function of arity 1. The function receives the assigns, with the record in `assigns.entity`
 - `:subtitle` — A second line under the title; takes the same values as `:title`
-- `:show_on` — `:mobile` (default) shows the cards below the 768px breakpoint and the table from it up. `:all` shows the cards at every breakpoint, as a responsive grid, and renders no table
+- `:show_on` — `:mobile` (default) shows the cards below the 768px (mobile) breakpoint and the table from it up. `:all` shows the cards at every breakpoint, as a responsive grid, and renders no table
 
 The card body takes `inline`, `stacked`, `group` and `field`. `sections` is not allowed in a
 card. Options given to a field inside the card apply to the card only:
@@ -791,7 +793,7 @@ end
 
 - [Customizing & Extending Aurora UIX](../customization/customization.md) — the central customization hub
 - [Resource Metadata](./resource_metadata.md) — field configuration options
-- [Organizing Modules](organizing_modules.md#reusable-layouts) — share layouts between modules
+- [Reusing Resource Metadata and Layouts](organizing_modules.md#reusable-layouts) — share layouts between modules
 - [Custom Actions](../customization/custom_actions.md) — the full action system reference
 - [Handlers and Events](./handlers.md) — handle custom events in your layouts
 - [Styling Aurora UIX in a Host Application](../customization/styling.md) — styling generated layouts

@@ -82,6 +82,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
       |> put_in([:auix, :association, :related_key], field.data.related_key)
       |> put_in([:auix, :association, :owner_key], field.data.owner_key)
       |> put_in([:auix, :association, :parsed_opts], parsed_opts)
+      |> put_in([:auix, :association, :field_key], field.key)
       |> OneToManyActions.set_actions()
       |> Map.put(:component, component)
       |> Map.put(
@@ -180,35 +181,81 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
   def load_rows(%{auix: auix, field: field} = one_to_many) do
     query_opts = Map.get(field, :query_opts) || []
     order_by = Map.get(auix.layout_tree, :order_by) || query_opts[:order_by]
-    custom_where = Map.get(auix.layout_tree, :where) || query_opts[:where]
 
-    if is_nil(order_by) and is_nil(custom_where) do
+    custom_where =
+      child_where(auix, field, Map.get(auix.layout_tree, :where) || query_opts[:where])
+
+    if is_nil(order_by) and custom_where == [] do
       preloaded_rows(auix.entity, field.key)
     else
       query_rows(one_to_many, order_by, custom_where)
     end
   end
 
+  @doc """
+  Builds the `where` of the rows of a one-to-many list: the parent's owner key values on the
+  child's related keys, followed by `custom_where`.
+
+  ## Parameters
+  - `parent` (struct() | nil) - The parent record.
+  - `owner_key` (atom() | list()) - The parent's fields the children refer to.
+  - `related_key` (atom() | list()) - The child's fields that hold the parent's values.
+  - `custom_where` (term() | nil) - The `where` of the layout field or of the field's
+    `query_opts`.
+
+  ## Returns
+  list() - The conditions, or `[]` when the parent has no value for its owner key.
+  """
+  @spec rows_where(struct() | nil, atom() | list(), atom() | list(), term() | nil) :: list()
+  def rows_where(nil, _owner_key, _related_key, _custom_where), do: []
+
+  def rows_where(parent, owner_key, related_key, custom_where) do
+    owner_values = owner_key |> List.wrap() |> Enum.map(&Map.get(parent, &1))
+
+    key_where =
+      if Enum.any?(owner_values, &is_nil/1),
+        do: [],
+        else: merge_keys(owner_values, related_key)
+
+    if key_where == [], do: [], else: merge_custom_where(key_where, custom_where)
+  end
+
+  @doc """
+  Adds the `where` the child resource's own views list with to the `where` of the field, so the
+  list shows no child those views would refuse to open.
+
+  ## Parameters
+  - `auix` (map()) - The parent `auix`, with `configurations`.
+  - `field` (map()) - The one-to-many field.
+  - `field_where` (term() | nil) - The `where` of the layout field or of the field's `query_opts`.
+
+  ## Returns
+  list() - The conditions.
+  """
+  @spec child_where(map(), map(), term() | nil) :: list()
+  def child_where(auix, %{data: %{resource: resource}}, field_where) do
+    auix
+    |> Map.get(:configurations, %{})
+    |> BasicHelpers.resource_where(resource)
+    |> merge_custom_where(field_where)
+  end
+
+  def child_where(_auix, _field, field_where), do: merge_custom_where([], field_where)
+
   @spec query_rows(map(), term() | nil, term() | nil) :: list()
   defp query_rows(%{auix: auix, field: field} = one_to_many, order_by, custom_where) do
-    owner_keys = Enum.map(auix.primary_key, &Map.get(auix.entity, &1))
+    %{association: association} = auix
 
-    if Enum.any?(owner_keys, &is_nil/1) do
-      preloaded_rows(auix.entity, field.key)
-    else
-      query_opts = if is_nil(order_by), do: [], else: [order_by: order_by]
-      list_function = auix.association.related_parsed_opts.list_function
+    case rows_where(auix.entity, association.owner_key, association.related_key, custom_where) do
+      [] ->
+        preloaded_rows(auix.entity, field.key)
 
-      owner_keys
-      |> merge_keys(auix.association.related_key)
-      |> merge_custom_where(custom_where)
-      |> then(
-        &apply_list_function(
-          list_function,
-          [{:where, &1} | query_opts] ++ one_to_many.socket_opts
-        )
-      )
-      |> BasicHelpers.list_entries()
+      where ->
+        query_opts = if is_nil(order_by), do: [], else: [order_by: order_by]
+
+        association.related_parsed_opts.list_function
+        |> apply_list_function([{:where, where} | query_opts] ++ one_to_many.socket_opts)
+        |> BasicHelpers.list_entries()
     end
   end
 

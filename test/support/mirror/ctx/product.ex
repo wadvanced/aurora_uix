@@ -98,7 +98,7 @@ defmodule Aurora.Uix.Test.MirrorCtx.Product do
       field(:notes, :string)
     end
 
-    embeds_many :contacts, Contact, primary_key: false, on_replace: :delete do
+    embeds_many :contacts, Contact, on_replace: :delete do
       field(:email, :string)
       field(:name, :string)
     end
@@ -236,6 +236,8 @@ defmodule Aurora.Uix.Test.MirrorCtx.Product do
         changeset
 
       ids ->
+        # The ids come from the form: one that is no id of a supplier names none.
+        ids = for id <- ids, {:ok, uuid} <- [Ecto.UUID.cast(id)], do: uuid
         query = from(s in Supplier, where: s.id in ^ids)
         suppliers = Repo.all(query)
         put_assoc(changeset, :suppliers, suppliers)
