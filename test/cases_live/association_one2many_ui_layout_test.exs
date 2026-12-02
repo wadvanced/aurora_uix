@@ -2,10 +2,16 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
   use Aurora.UixWeb.Test.UICase, :phoenix_case
   use Aurora.UixWeb.Test.WebCase, :aurora_uix_for_test
 
+  import ExUnit.CaptureLog
+
   alias Aurora.Uix.Guides.Inventory
   alias Aurora.Uix.Guides.Inventory.Product
   alias Aurora.Uix.Guides.Inventory.ProductLocation
   alias Aurora.Uix.Guides.Inventory.ProductTransaction
+  alias Aurora.Uix.Repo
+  alias Aurora.Uix.Templates.Basic.Helpers, as: BasicHelpers
+
+  require Logger
 
   auix_resource_metadata(:product_location, context: Inventory, schema: ProductLocation)
   auix_resource_metadata(:product_transaction, context: Inventory, schema: ProductTransaction)
@@ -50,6 +56,9 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
     |> create_multiple_transactions(product_id, :form, :new)
     |> edit_single_transaction(product_id, :form, :edit)
     |> delete_single_transaction(product_id, :form)
+
+    check_a_changeset_error_lists_its_message_whatever_placeholde()
+    check_a_new_product_opens_its_own_edit_path_once_created_what(conn)
   end
 
   test "Test order_by", %{conn: conn} do
@@ -73,6 +82,8 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
            |> LazyHTML.from_document()
            |> LazyHTML.query("tbody#product__product_transactions-show tr td:nth-of-type(3)")
            |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == expected_result
+
+    check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(conn)
   end
 
   @spec visit_products_index(Plug.Conn.t()) :: {Plug.Conn.t(), Phoenix.LiveViewTest.View.t()}
@@ -298,7 +309,61 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
     |> List.first()
   end
 
-  test "a parent key in the URL applies only to a new child of that parent", %{conn: conn} do
+  # Part of "Test one-to-many relationship UI workflow new Product".
+  @spec check_a_changeset_error_lists_its_message_whatever_placeholde() :: term()
+  defp check_a_changeset_error_lists_its_message_whatever_placeholde do
+    changeset =
+      %Product{}
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.add_error(:name, "has %{count} parts, not %{no_such_option_here}",
+        count: 2
+      )
+      |> Ecto.Changeset.add_error(:cost, "must be greater than %{number}",
+        number: Decimal.new("0.5")
+      )
+
+    # A placeholder that names no option, which a message echoing the user's text can hold, is
+    # left as it is, and an option prints as text.
+    assert changeset |> BasicHelpers.format_changeset_errors() |> Enum.sort() == [
+             "cost: must be greater than 0.5",
+             "name: has 2 parts, not %{no_such_option_here}"
+           ]
+  end
+
+  # Part of "Test one-to-many relationship UI workflow new Product".
+  @spec check_a_new_product_opens_its_own_edit_path_once_created_what(Plug.Conn.t()) :: term()
+  defp check_a_new_product_opens_its_own_edit_path_once_created_what(conn) do
+    delete_all_inventory_data()
+    base = "/association/one_to_many/layout/products"
+
+    root_stack =
+      %{values: [%{type: "navigate", path: "/"}]}
+      |> Jason.encode!()
+      |> :zlib.compress()
+      |> Base.encode64()
+      |> URI.encode_www_form()
+
+    # The form lists the product's transactions, so a created product goes on to its edit form.
+    for {query, index} <-
+          Enum.with_index(["", "?routing_stack=x", "?routing_stack=#{root_stack}"]) do
+      {:ok, view, _html} = live(conn, "#{base}/new#{query}")
+      reference = "created-#{index}"
+
+      view
+      |> form("#auix-product-form",
+        product: %{reference: reference, name: "Created", quantity_initial: 1}
+      )
+      |> render_submit()
+
+      created = Repo.get_by!(Product, reference: reference)
+      {created_to, _flash} = assert_redirect(view)
+      assert URI.parse(created_to).path == "#{base}/#{created.id}/edit", query
+    end
+  end
+
+  # Part of "Test order_by".
+  @spec check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(Plug.Conn.t()) :: term()
+  defp check_a_parent_key_in_the_url_applies_only_to_a_new_child_of(conn) do
     delete_all_inventory_data()
 
     [{_mine_key, mine}] = create_sample_products_with_transactions(1, 1, :mine)
@@ -340,6 +405,22 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
     [created] = Inventory.list_product_transactions(where: [type: "test-type-parent"])
     assert created.product_id == mine.id
 
+    # A key no one-to-many field of a registered resource keeps on the child is not taken from
+    # the URL either, and the log says why.
+    Logger.configure(level: :warning)
+
+    log =
+      capture_log(fn ->
+        assert {:ok, _view, _html} =
+                 live(
+                   conn,
+                   "/association/one_to_many/layout/product_transactions/new?related_key=type&parent_id=#{mine.id}"
+                 )
+      end)
+
+    Logger.configure(level: :error)
+    assert log =~ "`related_key` and `parent_id` were ignored for a new :product_transaction"
+
     # A parent the parent resource's own read does not return is not taken from the URL.
     unknown = Ecto.UUID.generate()
 
@@ -362,5 +443,36 @@ defmodule Aurora.UixWeb.Test.AssociationOne2ManyUILayoutTest do
 
     [unknown_child] = Inventory.list_product_transactions(where: [type: "test-type-unknown"])
     assert unknown_child.product_id == mine.id
+
+    # The links send the value of the key the association keeps on the parent, which is not
+    # always its primary key: the parent is then read by that key, within its `where`.
+    {:ok, fresh_view, _html} =
+      live(conn, "/association/one_to_many/layout/product_transactions/new")
+
+    %{socket: socket} = :sys.get_state(fresh_view.pid)
+
+    by_reference =
+      update_in(
+        socket.assigns.auix.configurations.product.resource_config,
+        &with_owner_key(&1, :product_transactions, :reference)
+      )
+
+    for {reference, expected} <- [{mine.reference, mine.reference}, {"no-such-reference", nil}] do
+      params = %{"related_key" => "product_id", "parent_id" => reference}
+
+      assigned =
+        BasicHelpers.assign_new_entity(by_reference, params, %ProductTransaction{})
+
+      assert assigned.assigns.auix.entity.product_id == expected, reference
+    end
+  end
+
+  # The resource configuration with the one-to-many field keeping `owner_key` on its parent.
+  @spec with_owner_key(map(), atom(), atom()) :: map()
+  defp with_owner_key(resource_config, field_key, owner_key) do
+    field = resource_config.fields[field_key]
+    owned = %{field | data: Map.put(field.data, :owner_key, owner_key)}
+
+    %{resource_config | fields: Map.put(resource_config.fields, field_key, owned)}
   end
 end

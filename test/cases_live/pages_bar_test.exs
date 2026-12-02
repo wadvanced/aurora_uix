@@ -155,10 +155,13 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
            |> LazyHTML.from_document()
            |> LazyHTML.query("#auix-table-pages-bar-products-index tr")
            |> Enum.count() == 40
+
+    check_an_event_the_index_does_not_expect_or_a_malformed_one_l(conn)
   end
 
-  test "an event the index does not expect, or a malformed one, leaves the view alive",
-       %{conn: conn} do
+  # Part of "Test UI page bar needed".
+  @spec check_an_event_the_index_does_not_expect_or_a_malformed_one_l(Plug.Conn.t()) :: term()
+  defp check_an_event_the_index_does_not_expect_or_a_malformed_one_l(conn) do
     delete_all_inventory_data()
     products = create_sample_products(5, :test)
     {:ok, view, _html} = live(conn, "/pages-bar-products")
@@ -199,6 +202,15 @@ defmodule Aurora.UixWeb.Test.PagesBarTest do
 
     assert {:noreply, ^running} =
              view.module.handle_event("selected-toggle_all", %{"state" => "true"}, running)
+
+    # A delete that finishes while it still reads the pages leaves it the one running.
+    %{socket: mounted} = :sys.get_state(view.pid)
+
+    reading =
+      put_in(mounted.assigns.auix[:selection], %Aurora.Uix.Selection{toggle_all_mode: :check})
+
+    assert {:noreply, %{assigns: %{auix: %{selection: %{toggle_all_mode: :check}}}}} =
+             view.module.handle_async(:auix_selection_delete_all, {:ok, []}, reading)
 
     # A record route takes no pagination event.
     product_id = get_in(products, ["id_test-1", Access.key!(:id)])

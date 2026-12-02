@@ -80,7 +80,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.Index do
   @spec show_row_action(map()) :: Rendered.t()
   def show_row_action(assigns) do
     ~H"""
-      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{row_info_id(@auix)}/show"} name={"auix-show-#{@auix.module}"}>
+      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{BasicHelpers.path_segment(row_info_id(@auix))}/show"} name={"auix-show-#{@auix.module}"}>
         <%= if Map.get(assigns, :contents) == [] do %>
           <.icon class="auix-icon-size-5 auix-icon-info" name="hero-eye" />
         <% else %>
@@ -106,7 +106,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.Index do
   @spec edit_row_action(map()) :: Rendered.t()
   def edit_row_action(assigns) do
     ~H"""
-      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{row_info_id(@auix)}/edit"} name={"auix-edit-#{@auix.module}"}>
+      <.auix_link class="auix-index-row-action" href="#" patch={"/#{@auix.uri_path}/#{BasicHelpers.path_segment(row_info_id(@auix))}/edit"} name={"auix-edit-#{@auix.module}"}>
         <%= if Map.get(assigns, :contents) == [] do %>
           <.icon class="auix-icon-size-5 auix-icon-safe" name="hero-pencil" />
         <% else %>

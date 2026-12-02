@@ -15,6 +15,14 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
   # When you define a link in a test, add a line to test/support/app_web/routes.ex
   # See section `Including cases_live tests in the test server` in the README.md file.
   auix_create_ui do
+    index_columns(:product_transaction, [:type, :quantity, :cost],
+      where: {:quantity, :between, 4, 16}
+    )
+
+    show_layout :product do
+      stacked([:reference, :name, :product_transactions])
+    end
+
     edit_layout :product do
       stacked([
         :reference,
@@ -44,17 +52,34 @@ defmodule Aurora.UixWeb.Test.WhereOne2ManyTest do
       |> Inventory.list_product_transactions()
       |> Enum.map(&(&1 |> Map.get(:quantity) |> to_string()))
 
+    {:ok, _view, edit_html} = live(conn, "/where-one_to_many-products/#{product_id}/edit")
+    assert quantities(edit_html, "form") == expected_result
+
+    # A field without options lists the children the child resource's own `where` lists.
     {:ok, _view, html} = live(conn, "/where-one_to_many-products/#{product_id}/show")
 
-    assert html
-           |> LazyHTML.from_document()
-           |> LazyHTML.query("tbody#product__product_transactions-show tr td:nth-of-type(3)")
-           |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == expected_result
+    listed =
+      [where: [{:product_id, product_id}, {:quantity, :between, 4, 16}]]
+      |> Inventory.list_product_transactions()
+      |> Enum.map(&(&1 |> Map.get(:quantity) |> to_string()))
+
+    assert length(listed) == 7
+    assert html |> quantities("show") |> Enum.sort() == Enum.sort(listed)
+
+    check_a_one_to_many_child_delete_ignores_client_functions_and(conn)
   end
 
-  test "a one-to-many child delete ignores client functions and records its list leaves out", %{
-    conn: conn
-  } do
+  @spec quantities(binary(), binary()) :: [binary()]
+  defp quantities(html, layout) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("tbody#product__product_transactions-#{layout} tr td:nth-of-type(2)")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  # Part of "Test where".
+  @spec check_a_one_to_many_child_delete_ignores_client_functions_and(Plug.Conn.t()) :: term()
+  defp check_a_one_to_many_child_delete_ignores_client_functions_and(conn) do
     delete_all_inventory_data()
     Process.register(self(), :auix_delete_probe)
 

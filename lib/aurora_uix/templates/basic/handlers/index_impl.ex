@@ -335,7 +335,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
              find_one_to_many_field(auix, association),
            layout_field = one_to_many_layout_field(auix, field),
            true <- child_row_delete?(layout_field),
-           [_ | _] = rows_where <- one_to_many_rows_where(layout_field, parent, field),
+           [_ | _] = rows_where <- one_to_many_rows_where(layout_field, parent, field, auix),
            %{
              get_function: %Connector{} = get_fun,
              delete_function: %Connector{} = delete_fun,
@@ -352,7 +352,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
         socket
         |> put_flash(:info, dt("Item deleted successfully"))
-        |> push_patch(to: socket.assigns.auix[:_current_path])
+        |> patch_or_navigate(socket.assigns.auix[:_current_path])
       else
         _ -> socket
       end
@@ -708,10 +708,13 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   def auix_handle_info({Events, :refresh}, socket), do: {:noreply, refresh_current_page(socket)}
 
-  def auix_handle_info({Events, :reset_selection}, socket) do
+  def auix_handle_info({Events, :reset_selection}, %{assigns: %{auix: auix}} = socket) do
+    # A toggle-all still reading the pages stays the one running.
+    mode = auix |> Map.get(:selection, Selection.new()) |> Map.get(:toggle_all_mode)
+
     {:noreply,
      socket
-     |> assign_auix(:selection, Selection.new())
+     |> assign_auix(:selection, struct(Selection.new(), %{toggle_all_mode: mode}))
      |> assign_selected_states()
      |> refresh_current_page()}
   end
@@ -761,7 +764,8 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
       case result do
         {:ok, deleted_ids} ->
           publish_deleted(auix, deleted_ids)
-          Selection.new()
+          # A toggle-all still reading the pages stays the one running.
+          struct(Selection.new(), %{toggle_all_mode: current_selection.toggle_all_mode})
 
         _error ->
           current_selection
@@ -881,10 +885,16 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
 
   # The `where` of the one-to-many list the form renders, built as the one-to-many renderer
   # builds it: the parent's keys plus the `where` of the form's layout field.
-  @spec one_to_many_rows_where(TreePath.t() | nil, struct(), map()) :: list()
-  defp one_to_many_rows_where(layout_field, parent, %{data: data}) do
+  @spec one_to_many_rows_where(TreePath.t() | nil, struct(), map(), map()) :: list()
+  defp one_to_many_rows_where(layout_field, parent, %{data: data} = field, auix) do
     layout_where = layout_field && Keyword.get(layout_field.opts, :where)
-    OneToMany.rows_where(parent, data.owner_key, data.related_key, layout_where)
+
+    OneToMany.rows_where(
+      parent,
+      data.owner_key,
+      data.related_key,
+      OneToMany.child_where(auix, field, layout_where)
+    )
   end
 
   # The node of the one-to-many field in the form layout, holding its `where` and its actions.
@@ -963,7 +973,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     socket
     |> assign_auix(:entity, nil)
     |> put_flash(:error, dt("Item not found"))
-    |> push_patch(to: "/#{auix.uri_path}")
+    |> patch_or_navigate("/#{auix.uri_path}")
   end
 
   defp assign_record_entity(entity, socket, params) do
@@ -1047,7 +1057,7 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
   defp react_to_change(%{assigns: %{auix: auix}} = socket, :show, :deleted, _entity_id) do
     socket
     |> put_flash(:info, dt("Item deleted successfully"))
-    |> push_patch(to: "/#{auix.uri_path}")
+    |> patch_or_navigate("/#{auix.uri_path}")
   end
 
   defp react_to_change(socket, _form_action, :deleted, _entity_id),
@@ -1575,6 +1585,9 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.IndexImpl do
     with %{} = field <- filterable_field(auix, filter_key),
          %Filter{} = filter <- Map.get(filters, filter_key),
          true <- filter_text?(attrs[:from]) and filter_text?(attrs[:to]),
+         true <-
+           BasicHelpers.input_text?(field, attrs[:from]) and
+             BasicHelpers.input_text?(field, attrs[:to]),
          {:ok, attrs} <- filter_attrs(field, attrs) do
       put_filters(socket, Map.put(filters, filter_key, Filter.change(filter, attrs)))
     else

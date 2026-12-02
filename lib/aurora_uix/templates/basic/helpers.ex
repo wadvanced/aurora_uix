@@ -39,7 +39,14 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   alias Phoenix.LiveView.Socket
 
+  require Logger
+
   @action_groups Action.action_groups()
+
+  # The float parser raises, instead of answering an error, on an integer part of 309 digits or
+  # more and on an integer beyond the float range; no column holds such a number.
+  @long_number ~r/\d{301}/
+  @float_integers Integer.pow(10, 308)
 
   # What LiveView refuses in a local path; navigating to a path holding one raises.
   @unsafe_path_parts ["\\", "/%09", "/\t", "\n", "\r"]
@@ -192,6 +199,121 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
       key -> assign(socket, key, Map.get(auix, key))
     end
   end
+
+  @doc """
+  Tells whether `value` is text a view takes for `field`.
+
+  A date written with a signed year or the year 0000 can be refused by the database with an error
+  instead of failing a validation, and the number parser raises on some numbers
+  (`number_value?/2`), so no view takes them. A filter also refuses a year that is not four
+  digits, which its query does not cast; a form passes it on, for the backend to answer with its
+  own message.
+
+  ## Parameters
+
+  - `field` (map()) - The field.
+  - `value` (term()) - The value the client sends for it.
+  - `layout_type` (atom()) - `:form` for a form; anything else for a filter.
+
+  ## Returns
+
+  boolean() - `false` for a date or a number the view does not take; `true` for anything else.
+  """
+  @spec input_text?(map(), term(), atom()) :: boolean()
+  def input_text?(field, value, layout_type \\ :index)
+
+  def input_text?(%{html_type: html_type}, value, layout_type)
+      when html_type in [:date, :"datetime-local"] and is_binary(value) do
+    year_format = if layout_type == :form, do: ~r/\A\d+\z/, else: ~r/\A\d{4}\z/
+
+    case Regex.run(~r/\A\s*([+-]?\d+)-/, value) do
+      [_match, year] -> year =~ year_format and year != "0000"
+      nil -> true
+    end
+  end
+
+  def input_text?(field, value, _layout_type), do: number_value?(field, value)
+
+  @doc """
+  Tells whether the number parser reads `value` for `field` without raising.
+
+  A float is parsed whatever input its field renders, and so is each value of a list of floats.
+  Only a run of more than three hundred digits is refused, so a long text a renderer of the host's
+  own writes in its own format is not.
+
+  ## Parameters
+
+  - `field` (map()) - The field.
+  - `value` (term()) - The value the client sends for it.
+
+  ## Returns
+
+  boolean() - `false` for a number the parser raises on; `true` for anything else.
+  """
+  @spec number_value?(map(), term()) :: boolean()
+  def number_value?(%{type: :float} = field, values) when is_list(values),
+    do: Enum.all?(values, &number_value?(field, &1))
+
+  def number_value?(%{type: :float} = field, values) when is_non_struct_map(values),
+    do: values |> Map.values() |> Enum.all?(&number_value?(field, &1))
+
+  def number_value?(%{type: :float}, value) when is_integer(value),
+    do: abs(value) < @float_integers
+
+  def number_value?(%{type: :float}, value) when is_binary(value), do: not (value =~ @long_number)
+
+  def number_value?(%{html_type: :number}, value) when is_binary(value),
+    do: not (value =~ @long_number)
+
+  def number_value?(_field, _value), do: true
+
+  @doc """
+  Returns the `where` the views of a resource list with: its index layout's, or else the
+  resource's.
+
+  ## Parameters
+
+  - `configurations` (map()) - The configurations of the views module.
+  - `resource_name` (atom()) - The resource.
+
+  ## Returns
+
+  list() - The conditions, or `[]` when the resource has no `where`.
+  """
+  @spec resource_where(map(), atom()) :: list()
+  def resource_where(configurations, resource_name) do
+    []
+    |> put_list_where(Map.get(configurations, resource_name, %{}))
+    |> Keyword.get(:where, [])
+  end
+
+  @doc """
+  Escapes a record id to use it as one segment of a path.
+
+  ## Parameters
+
+  - `id` (term()) - The record id.
+
+  ## Returns
+
+  binary() - The id, with the characters that would end the segment escaped.
+  """
+  @spec path_segment(term()) :: binary()
+  def path_segment(id), do: URI.encode("#{id}", &URI.char_unreserved?/1)
+
+  @doc """
+  Escapes a value to use it in the query of a path.
+
+  ## Parameters
+
+  - `value` (term()) - The value.
+
+  ## Returns
+
+  binary() - The value, escaped as a query value.
+  """
+  @spec query_value(term()) :: binary()
+  def query_value(value), do: URI.encode_www_form("#{value}")
 
   @doc """
   Assigns a new entity to the socket based on related parameters.
@@ -389,12 +511,15 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   """
   @spec assign_auix_current_path(Socket.t(), binary() | URI.t() | nil) :: Socket.t()
   def assign_auix_current_path(socket, url) do
-    # The router also serves a path with a trailing `/`; the views build theirs without it.
+    # The router serves a path whatever its empty segments, such as a leading `//` or a trailing
+    # `/`; the views build theirs without them, and LiveView refuses to navigate to one with them.
     path =
       case url |> URI.parse() |> Map.get(:path) do
-        "/" -> "/"
-        path when is_binary(path) -> String.replace_trailing(path, "/", "")
-        path -> path
+        path when is_binary(path) ->
+          "/" <> (path |> String.split("/", trim: true) |> Enum.join("/"))
+
+        path ->
+          path
       end
 
     assign_auix(socket, :_current_path, path)
@@ -416,17 +541,17 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     all_paths =
       auix._current_path
       |> String.replace_leading("/", "")
-      |> String.replace_trailing("/edit", "")
-      |> String.replace_trailing("/show", "")
-      |> String.replace_trailing("/show-edit", "")
       |> String.split("/")
       |> Enum.reverse()
 
+    # One action suffix and one record id are dropped, so an id that reads as a suffix stays an id.
     reverse_paths =
       case {assigns[:live_action], all_paths} do
-        {:edit, [_ | paths]} -> paths
-        {:show, [_ | paths]} -> paths
-        {:show_edit, [_ | paths]} -> paths
+        {:edit, ["edit", _id | paths]} -> paths
+        {:show, ["show", _id | paths]} -> paths
+        {:show_edit, ["show-edit", _id | paths]} -> paths
+        {:new, ["new" | paths]} -> paths
+        {action, [_id | paths]} when action in [:edit, :show, :show_edit] -> paths
         {_, paths} -> paths
       end
 
@@ -841,11 +966,7 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   Phoenix.LiveView.Socket.t() - Socket with the patch or the navigation pushed.
   """
   @spec patch_or_navigate(Socket.t(), binary()) :: Socket.t()
-  def patch_or_navigate(socket, path) do
-    if patchable?(socket, path),
-      do: push_patch(socket, to: path),
-      else: push_navigate(socket, to: path)
-  end
+  def patch_or_navigate(socket, path), do: push_route(socket, :patch, path)
 
   @doc """
   Handles backward navigation by popping the last route from the stack.
@@ -1079,11 +1200,28 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   def format_changeset_errors(changeset) do
     changeset
     |> Ecto.Changeset.traverse_errors(fn {message, opts} ->
-      Regex.replace(~r"%{(\w+)}", message, fn _, key ->
-        opts |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
-      end)
+      Regex.replace(~r"%{(\w+)}", message, &error_option(&1, &2, opts))
     end)
-    |> Enum.map(&"#{elem(&1, 0)}: #{process_error_detail(elem(&1, 1))}")
+    |> flatten_error_messages([])
+  end
+
+  # A message may echo what the user typed: a `%{word}` in it that names no option stays as it
+  # is, and no atom is looked up for it.
+  @spec error_option(binary(), binary(), keyword()) :: binary()
+  defp error_option(placeholder, key, opts) do
+    case Enum.find(opts, fn {option, _value} -> Atom.to_string(option) == key end) do
+      {_option, value} when is_binary(value) or is_number(value) or is_atom(value) ->
+        to_string(value)
+
+      {_option, %_{} = value} ->
+        if String.Chars.impl_for(value), do: to_string(value), else: inspect(value)
+
+      {_option, value} ->
+        inspect(value)
+
+      nil ->
+        placeholder
+    end
   end
 
   @doc """
@@ -1246,6 +1384,23 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     end
   end
 
+  @doc """
+  Tells whether `field_key`, a name the client sends, is a field of the form whose values a
+  toggle-all selects: a many-to-many or a select of several values that the form layout places.
+
+  ## Parameters
+  - `auix` (map()) - The form's `auix` assigns.
+  - `field_key` (binary()) - The field name.
+
+  ## Returns
+  boolean() - `true` when the form has that field.
+  """
+  @spec toggle_all_field?(map(), term()) :: boolean()
+  def toggle_all_field?(auix, field_key) when is_binary(field_key),
+    do: toggle_all_key(auix, field_key) != nil
+
+  def toggle_all_field?(_auix, _field_key), do: false
+
   # The field name comes from the client: only a many-to-many or multiple select of the form's
   # layout has candidates, and the name is compared as text, so no atom is built from it.
   @spec toggle_all_key(map(), binary()) :: atom() | nil
@@ -1293,14 +1448,59 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
        ) do
     list_function = get_in(configurations, [resource_name, :parsed_opts, :list_function])
     socket_opts = backend_socket_opts(assigns, list_function)
+    related_where = resource_where(configurations, resource_name)
 
     data
     |> Map.get(:query_opts, [])
     |> Keyword.merge(socket_opts)
+    |> Keyword.update(:where, related_where, &(where_list(&1) ++ related_where))
     |> then(&apply_list_function(list_function, &1))
     |> list_entries()
+    |> with_current_records(related_where, assigns, socket_opts)
     |> Enum.map(&get_many_to_one_select_option(assigns, &1))
   end
+
+  # The options are the records the related resource's own `where` lists. The records the field
+  # already holds stay among them, so a form never loses the value it opened with.
+  @spec with_current_records(list(), list(), map(), keyword()) :: list()
+  defp with_current_records(listed, [], _assigns, _socket_opts), do: listed
+
+  defp with_current_records(listed, _related_where, %{field: field} = assigns, socket_opts) do
+    related_key = field.data.related_key
+    listed_keys = MapSet.new(listed, &Map.get(&1, related_key))
+
+    assigns
+    |> current_records(socket_opts)
+    |> Enum.reject(&MapSet.member?(listed_keys, Map.get(&1, related_key)))
+    |> then(&(listed ++ &1))
+  end
+
+  @spec current_records(map(), keyword()) :: list()
+  defp current_records(%{field: %{key: key} = field, auix: auix}, socket_opts) do
+    case auix |> Map.get(:entity) |> held_value(key) do
+      records when is_list(records) ->
+        Enum.filter(records, &is_struct/1)
+
+      nil ->
+        []
+
+      id ->
+        auix.configurations
+        |> get_in([field.data.resource, :parsed_opts, :get_function])
+        |> apply_get_function(id, socket_opts)
+        |> List.wrap()
+    end
+  end
+
+  @spec held_value(term(), atom()) :: term()
+  defp held_value(%{} = entity, key) do
+    case Map.get(entity, key) do
+      %_{} -> nil
+      value -> value
+    end
+  end
+
+  defp held_value(_entity, _key), do: nil
 
   @doc """
   Returns the records of a list-function result.
@@ -1498,10 +1698,11 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   def download_upload(%Socket{assigns: %{auix: auix}} = socket, field_str) do
     # The field name comes from the client: it is compared as text with the upload fields, so no
     # atom is built from it.
-    # Only a field the layout renders, and whose `downloadable?` allows it, is served: the button
-    # is not the only way to send the event.
+    # Only a field the layout renders, that the handler does not hide with `:fields_to_reject`, and
+    # whose `downloadable?` allows it, is served: the button is not the only way to send the event.
     with %{} = field <- auix |> upload_fields() |> Enum.find(&(to_string(&1.key) == field_str)),
          true <- rendered_field?(auix, field.key),
+         false <- field.key in List.wrap(auix[:fields_to_reject]),
          true <- Map.get(auix[:upload_downloadable] || %{}, field.key) == true do
       value = Map.get(auix[:entity] || %{}, field.key)
       download_fn = get_in(field, [:data, :upload, :download])
@@ -1600,13 +1801,25 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   end
 
   @spec maybe_set_related_to_new_entity(
-          {atom(), [atom()]} | nil,
+          {atom(), [{atom(), atom() | nil}]} | nil,
           Socket.t(),
           term(),
           struct
         ) :: Socket.t()
-  defp maybe_set_related_to_new_entity(nil, socket, _parent_id, default),
-    do: assign_auix(socket, :entity, default)
+  # A link that names a parent key no one-to-many field of a resource registered in this module
+  # keeps on this one opens the record without a parent: the log says why.
+  defp maybe_set_related_to_new_entity(nil, socket, _parent_id, default) do
+    if socket.assigns[:live_action] == :new or socket.assigns[:action] == :new do
+      Logger.warning(fn ->
+        "Aurora.Uix: `related_key` and `parent_id` were ignored for a new " <>
+          "#{inspect(socket.assigns[:auix][:resource_name])}: no resource registered in this " <>
+          "module holds a one-to-many field that keeps that key on it. Register the parent " <>
+          "resource, with its one-to-many field, in the module that serves this route."
+      end)
+    end
+
+    assign_auix(socket, :entity, default)
+  end
 
   defp maybe_set_related_to_new_entity(_parent_key, socket, parent_id, default)
        when not is_binary(parent_id),
@@ -1637,24 +1850,41 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     end
   end
 
-  @spec parent_reachable?(Socket.t(), [atom()], binary()) :: boolean()
+  # The links send the value of the key the association keeps on the parent. Where that key is the
+  # parent's primary key, the parent's get function reads it; otherwise its list function does,
+  # by that key. Both read within the parent's `where`.
+  @spec parent_reachable?(Socket.t(), [{atom(), atom() | nil}], binary()) :: boolean()
   defp parent_reachable?(%{assigns: %{auix: auix}} = socket, parents, parent_id) do
-    Enum.any?(parents, fn parent ->
+    Enum.any?(parents, fn {parent, owner_key} ->
       configuration = Map.get(auix.configurations, parent, %{})
+      parsed_opts = Map.get(configuration, :parsed_opts, %{})
 
-      case Map.get(configuration, :parsed_opts, %{}) do
-        %{get_function: %Connector{} = get_function} ->
-          opts =
-            socket
-            |> backend_socket_opts(get_function)
-            |> put_list_where(configuration)
-
+      case {owner_key in [nil | parent_key(parsed_opts)], parsed_opts} do
+        {true, %{get_function: %Connector{} = get_function}} ->
+          opts = socket |> backend_socket_opts(get_function) |> put_list_where(configuration)
           apply_get_function(get_function, parent_id, opts) != nil
 
-        _no_get ->
+        {false, %{list_function: %Connector{} = list_function}} ->
+          opts = socket |> backend_socket_opts(list_function) |> put_list_where(configuration)
+          where = [{owner_key, parent_id} | opts |> Keyword.get(:where) |> where_list()]
+
+          list_function
+          |> apply_list_function(Keyword.put(opts, :where, where))
+          |> list_entries() != []
+
+        _no_read ->
           false
       end
     end)
+  end
+
+  # The key of a resource, when it is a single field.
+  @spec parent_key(map()) :: [atom()]
+  defp parent_key(parsed_opts) do
+    case parsed_opts |> Map.get(:primary_key) |> List.wrap() do
+      [key] -> [key]
+      _none_or_composite -> []
+    end
   end
 
   # The `where` a resource's index lists with: its index layout's, or else its metadata's.
@@ -1685,18 +1915,18 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   # `related_key` comes from the URL. It is accepted only as the key a one-to-many field of a
   # resource keeps on this one: the key its new and edit links send. The resources holding that
   # field are the possible parents.
-  @spec one_to_many_parent_key(map() | nil, term()) :: {atom(), [atom()]} | nil
+  @spec one_to_many_parent_key(map() | nil, term()) :: {atom(), [{atom(), atom() | nil}]} | nil
   defp one_to_many_parent_key(%{configurations: configurations, resource_name: name}, related_key)
        when is_binary(related_key) do
     matches =
       for {parent, configuration} <- configurations,
-          %{type: :one_to_many_association, data: %{resource: ^name, related_key: key}} <-
+          %{type: :one_to_many_association, data: %{resource: ^name, related_key: key} = data} <-
             configuration
             |> Map.get(:resource_config, %{})
             |> Map.get(:fields, %{})
             |> Map.values(),
           is_atom(key) and Atom.to_string(key) == related_key,
-          do: {key, parent}
+          do: {key, {parent, Map.get(data, :owner_key)}}
 
     case matches do
       [] -> nil
@@ -1810,25 +2040,37 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   # Handles route changes based on navigation type and current routing stack
   @spec route_to(Socket.t(), map() | keyword()) :: Socket.t()
-  defp route_to(%{assigns: %{auix: %{routing_stack: stack}}} = socket, %{
-         type: :navigate,
-         path: path
-       }) do
-    push_navigate(socket, to: route_path_with_stack(path, stack))
-  end
-
-  defp route_to(%{assigns: %{auix: %{routing_stack: stack}}} = socket, %{
-         type: :patch,
-         path: path
-       }) do
-    if patchable?(socket, path),
-      do: push_patch(socket, to: route_path_with_stack(path, stack)),
-      else: push_navigate(socket, to: route_path_with_stack(path, stack))
+  defp route_to(%{assigns: %{auix: %{routing_stack: stack}}} = socket, %{type: type, path: path})
+       when type in [:navigate, :patch] do
+    push_route(socket, type, route_path_with_stack(path, stack))
   end
 
   defp route_to(socket, to: path), do: route_to(socket, %{type: :navigate, path: path})
 
   defp route_to(socket, patch: path), do: route_to(socket, %{type: :patch, path: path})
+
+  # Every route the views follow passes here. LiveView raises for a path it does not take as
+  # local, which a stored record id or a crafted URL can produce: the view goes to its index
+  # instead, and stays where it is when that path is no better.
+  @spec push_route(Socket.t(), :navigate | :patch, binary()) :: Socket.t()
+  defp push_route(socket, type, path) do
+    index_path = "/#{socket.assigns[:auix][:uri_path]}"
+
+    cond do
+      local_path?(path) -> push_local_route(socket, type, path)
+      local_path?(index_path) -> push_local_route(socket, type, index_path)
+      true -> socket
+    end
+  end
+
+  @spec push_local_route(Socket.t(), :navigate | :patch, binary()) :: Socket.t()
+  defp push_local_route(socket, :navigate, path), do: push_navigate(socket, to: path)
+
+  defp push_local_route(socket, :patch, path) do
+    if patchable?(socket, path),
+      do: push_patch(socket, to: path),
+      else: push_navigate(socket, to: path)
+  end
 
   # Converts navigation keyword options to route type atoms
   @spec route_type(keyword()) :: atom()
@@ -2019,11 +2261,21 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
     end
   end
 
-  @spec process_error_detail(list()) :: binary()
-  defp process_error_detail([value]) when is_binary(value), do: value
+  # The errors of a nested record are a map, the ones of a list of records a list of maps, and
+  # a field with several errors holds several messages.
+  @spec flatten_error_messages(map() | list() | binary(), [atom() | binary()]) :: [binary()]
+  defp flatten_error_messages(errors, path) when is_map(errors) do
+    Enum.flat_map(errors, fn {field, detail} ->
+      flatten_error_messages(detail, [field | path])
+    end)
+  end
 
-  defp process_error_detail([child, %{}]) when is_map(child) do
-    Enum.map(child, &"#{elem(&1, 0)}: #{process_error_detail(elem(&1, 1))}")
+  defp flatten_error_messages(errors, path) when is_list(errors) do
+    Enum.flat_map(errors, &flatten_error_messages(&1, path))
+  end
+
+  defp flatten_error_messages(message, path) when is_binary(message) do
+    ["#{path |> Enum.reverse() |> Enum.join(".")}: #{message}"]
   end
 
   @spec determine_fallback_path(binary()) :: map()

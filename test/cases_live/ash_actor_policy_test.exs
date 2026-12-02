@@ -170,15 +170,19 @@ defmodule Aurora.UixWeb.Test.AshActorPolicyTest do
       assert has_element?(view, "#auix-policy_item-form") or
                has_element?(view, "div[role='alert']") or
                result =~ "error" or result =~ "forbidden" or result =~ "denied"
-    end
 
-    test "a delete the policy refuses keeps the row and says so", %{conn: conn} do
-      item = seed_policy_item("refused-delete-item")
-      {:ok, view, _html} = live(conn, "/ash-actor-policy-items")
-
-      assert render_click(view, "delete", %{"id" => item.id}) =~ "Item could not be deleted"
-      assert Process.alive?(view.pid)
-      assert Ash.get!(AshActorTest.PolicyItem, item.id, authorize?: false)
+      check_a_delete_the_policy_refuses_keeps_the_row_and_says_so(conn)
     end
+  end
+
+  # Part of "submitting create without actor results in an error, no crash".
+  @spec check_a_delete_the_policy_refuses_keeps_the_row_and_says_so(Plug.Conn.t()) :: term()
+  defp check_a_delete_the_policy_refuses_keeps_the_row_and_says_so(conn) do
+    item = seed_policy_item("refused-delete-item")
+    {:ok, view, _html} = live(conn, "/ash-actor-policy-items")
+
+    assert render_click(view, "delete", %{"id" => item.id}) =~ "Item could not be deleted"
+    assert Process.alive?(view.pid)
+    assert Ash.get!(AshActorTest.PolicyItem, item.id, authorize?: false)
   end
 end

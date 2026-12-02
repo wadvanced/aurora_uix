@@ -214,6 +214,11 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   # Event values that are not a map do not come from this page.
   def handle_event(_event, params, socket) when not is_map(params), do: {:noreply, socket}
 
+  # The show view lists the entries: it adds, validates and removes none.
+  def handle_event(event, _params, %{assigns: %{auix: %{layout_type: :show}}} = socket)
+      when event in ["validate", "add-embeds-many", "remove-entry", "toggle-add-embeds"],
+      do: {:noreply, socket}
+
   def handle_event(
         "toggle-add-embeds",
         _params,
@@ -307,7 +312,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
 
     form =
       auix.change_function
-      |> apply_change_function(auix.entity, field.key, %{field.key => changes}, change_opts)
+      |> apply_change_function(auix.entity, auix.module, %{field.key => changes}, change_opts)
       |> to_form()
 
     {:noreply,
@@ -329,7 +334,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   @spec embedded_entries(map()) :: Rendered.t()
   defp embedded_entries(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
-    <%= if Map.get(@auix.form.params, @auix.field_key) == [] do %>
+    <%= if no_entries_submitted?(@auix.form, @field.key) do %>
         <input type="hidden" id={"#{@field.html_id}-#{@auix.layout_type}"} name={@auix.form[@field.key].name} value={[]} />
     <% else %>
       <.inputs_for :let={embed_form} field={@auix.form[@field.key]}>
@@ -382,9 +387,8 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
 
   defp embedded_entries_count(%{auix: %{layout_type: :form, form: form}, field: field} = assigns) do
     assigns =
-      form[field.key]
-      |> Map.get(:value)
-      |> Kernel.||([])
+      form
+      |> current_entries(field.key)
       |> Enum.count()
       |> then(&Map.put(assigns, :embedded_entries_count, &1))
 
@@ -401,7 +405,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
     assigns =
       entity
       |> Map.get(field.key)
-      |> Kernel.||([])
+      |> entries_list()
       |> Enum.count()
       |> then(&Map.put(assigns, :embedded_entries_count, &1))
 
@@ -431,19 +435,56 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
 
   @spec get_entries(map(), atom()) :: list()
   defp get_entries(form, field_key) do
-    form[field_key]
-    |> Map.get(:value, [])
-    |> get_entries_changes()
+    form
+    |> current_entries(field_key)
     |> Enum.map(&(&1 |> extract_changes() |> convert_to_map()))
     |> Enum.reject(&is_nil/1)
   end
 
-  @spec get_entries_changes(map() | list()) :: list()
-  defp get_entries_changes(entries) when is_map(entries), do: Map.values(entries)
+  # The entries the form holds, without the ones a change already replaced or deleted: the
+  # backend keeps those in the form's value to remove them on a save.
+  @spec current_entries(map(), atom()) :: list()
+  defp current_entries(form, field_key) do
+    form[field_key]
+    |> Map.get(:value)
+    |> entries_list()
+    |> Enum.reject(&removed_change?/1)
+  end
 
-  defp get_entries_changes(entries), do: entries
+  # A change the backend marked as removed, not an entry that has a field named `action`.
+  @spec removed_change?(term()) :: boolean()
+  defp removed_change?(%_{action: action, changes: %{}, data: _data}),
+    do: action in [:replace, :delete]
 
+  defp removed_change?(_entry), do: false
+
+  # A form whose last entry was removed holds no entries in its params, as a list or as a map of
+  # indexes, under the name a backend gives the field. It submits one empty value for the field,
+  # so the save removes them.
+  @spec no_entries_submitted?(map(), atom()) :: boolean()
+  defp no_entries_submitted?(%{params: params}, field_key) when is_map(params) do
+    case Enum.reject([params[Atom.to_string(field_key)], params[field_key]], &is_nil/1) do
+      [] -> false
+      values -> Enum.all?(values, &(&1 in [[], %{}]))
+    end
+  end
+
+  defp no_entries_submitted?(_form, _field_key), do: false
+
+  # A field without entries holds `nil` on a backend that allows it, and a form holds whatever the
+  # client submitted for it.
+  @spec entries_list(term()) :: list()
+  defp entries_list(entries) when is_list(entries), do: entries
+  defp entries_list(entries) when is_non_struct_map(entries), do: Map.values(entries)
+  defp entries_list(_entries), do: []
+
+  # A nested form built from a saved entry that was not edited carries empty params: its values
+  # are in its data.
   @spec extract_changes(map()) :: map() | nil
+  defp extract_changes(%{params: params, data: data})
+       when params in [nil, %{}] and is_struct(data),
+       do: data
+
   defp extract_changes(%{params: params}), do: params
   defp extract_changes(entry), do: entry
 

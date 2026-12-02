@@ -136,7 +136,8 @@ defmodule Aurora.UixWeb.Test.FormDiscardGuardTest do
 
     request_close(view, :new)
 
-    {path, _flash} = assert_redirect(view)
+    # A form opened at its own URL closes to the index it belongs to, without a remount.
+    path = assert_patch(view)
     assert String.starts_with?(path, "/form-discard-guard-products?")
   end
 end

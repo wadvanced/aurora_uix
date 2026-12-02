@@ -38,31 +38,8 @@ defmodule Aurora.UixWeb.Test.AssociationMany2OneUILayoutTest do
     {conn, view}
     |> create_new_product()
     |> validate_product_locations()
-  end
 
-  test "a child delete for a list the form layout leaves out deletes nothing", %{conn: conn} do
-    delete_all_inventory_data()
-
-    product_id =
-      1
-      |> create_sample_products_with_transactions(1, :test)
-      |> List.first()
-      |> elem(1)
-      |> Map.get(:id)
-
-    [transaction] = Inventory.list_product_transactions(where: [product_id: product_id])
-
-    {:ok, view, _html} =
-      live(conn, "/association-many_to_one-layout-products/#{product_id}/edit")
-
-    refute has_element?(view, "div[name='auix-one_to_many-product']")
-
-    render_click(view, "auix_delete_child", %{
-      "id" => transaction.id,
-      "association" => "product_transactions"
-    })
-
-    assert Inventory.get_product_transaction(transaction.id)
+    check_a_child_delete_for_a_list_the_form_layout_leaves_out_de(conn)
   end
 
   @spec create_new_product({Plug.Conn.t(), Phoenix.LiveViewTest.View.t()}) ::
@@ -117,5 +94,32 @@ defmodule Aurora.UixWeb.Test.AssociationMany2OneUILayoutTest do
            |> render() =~ "test-type-1"
 
     {conn, view}
+  end
+
+  # Part of "Test many-to-one relationship UI workflow".
+  @spec check_a_child_delete_for_a_list_the_form_layout_leaves_out_de(Plug.Conn.t()) :: term()
+  defp check_a_child_delete_for_a_list_the_form_layout_leaves_out_de(conn) do
+    delete_all_inventory_data()
+
+    product_id =
+      1
+      |> create_sample_products_with_transactions(1, :test)
+      |> List.first()
+      |> elem(1)
+      |> Map.get(:id)
+
+    [transaction] = Inventory.list_product_transactions(where: [product_id: product_id])
+
+    {:ok, view, _html} =
+      live(conn, "/association-many_to_one-layout-products/#{product_id}/edit")
+
+    refute has_element?(view, "div[name='auix-one_to_many-product']")
+
+    render_click(view, "auix_delete_child", %{
+      "id" => transaction.id,
+      "association" => "product_transactions"
+    })
+
+    assert Inventory.get_product_transaction(transaction.id)
   end
 end

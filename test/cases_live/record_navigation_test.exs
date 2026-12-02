@@ -246,6 +246,22 @@ defmodule Aurora.UixWeb.Test.RecordNavigationTest do
     render_click(stacked, "auix_route_back", %{})
     assert {"/no/such/route" <> _, _flash} = assert_redirect(stacked)
 
+    # A record path with an empty segment, or with an id that reads as an action, returns to the
+    # index when the record is not found.
+    for path <- [
+          "/record-navigation-products/00000000-0000-0000-0000-000000000000//show",
+          "/record-navigation-products/show/show"
+        ] do
+      {:ok, odd, _html} = live(conn, "/record-navigation-products")
+
+      render_click(odd, "auix_route_forward", %{"route_type" => "patch", "route_path" => path})
+
+      assert odd |> assert_patch() |> URI.parse() |> Map.fetch!(:path) ==
+               "/record-navigation-products"
+
+      assert has_element?(odd, "#flash-error", "Item not found")
+    end
+
     # A record URL with a trailing slash moves to another record by that record's own path.
     {:ok, slashed, _html} = live(conn, "/record-navigation-products/#{product_4_id}/show/")
     render_click(slashed, "read_indexed_entry", %{"page" => "1", "index" => "4"})

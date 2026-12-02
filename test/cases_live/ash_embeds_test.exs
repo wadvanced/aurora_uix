@@ -137,6 +137,9 @@ defmodule Aurora.UixWeb.Test.AshEmbedsTest do
 
     {:ok, edit_view, _html} = live(conn, "/ash-embeds-posts/#{post.id}/edit")
     assert has_element?(edit_view, details_open)
+
+    check_removing_the_last_entry_then_changing_and_saving_saves(conn)
+    check_an_embed_value_no_input_of_the_form_sends_leaves_the_fo(conn)
   end
 
   test "Test forms creation", %{conn: _conn} do
@@ -247,5 +250,80 @@ defmodule Aurora.UixWeb.Test.AshEmbedsTest do
              view,
              "div.auix-show-container input[name='summary'][value='#{post.title} is #{post.status}'][disabled]"
            )
+  end
+
+  # Part of "embeds_many with :expanded renders the details open in show and edit".
+  @spec check_removing_the_last_entry_then_changing_and_saving_saves(Plug.Conn.t()) :: term()
+  defp check_removing_the_last_entry_then_changing_and_saving_saves(conn) do
+    delete_all_blog_data()
+    [author] = create_sample_authors(1)
+
+    [post] =
+      create_sample_posts(1, %{
+        author_id: author.id,
+        comment: %{description: "My super comment"},
+        tags: [%{name: "one"}, %{name: "two"}]
+      })
+
+    {:ok, view, _html} = live(conn, "/ash-embeds-posts/#{post.id}/edit")
+    embeds = with_target(view, ".auix-embeds-many-container")
+
+    # Removing the first entry keeps the second one, under the form's own name.
+    render_click(embeds, "remove-entry", %{"entry_index" => 0})
+    assert has_element?(view, "input[name='post[tags][0][name]'][value='two']")
+    refute has_element?(view, "input[name='post[tags][1][name]']")
+
+    render_click(embeds, "remove-entry", %{"entry_index" => 0})
+    refute has_element?(view, "input[name='post[tags][0][name]']")
+
+    # The field now renders one hidden input, which the form submits as "".
+    assert has_element?(view, "input[type='hidden'][name='post[tags]']")
+    assert view |> form("#auix-post-form") |> render_change() |> is_binary()
+    assert has_element?(view, "input[type='hidden'][name='post[tags]']")
+
+    view |> form("#auix-post-form") |> render_submit()
+
+    assert Ash.get!(Post, post.id).tags == []
+  end
+
+  # Part of "embeds_many with :expanded renders the details open in show and edit".
+  @spec check_an_embed_value_no_input_of_the_form_sends_leaves_the_fo(Plug.Conn.t()) :: term()
+  defp check_an_embed_value_no_input_of_the_form_sends_leaves_the_fo(conn) do
+    delete_all_blog_data()
+    [author] = create_sample_authors(1)
+
+    [post] =
+      create_sample_posts(1, %{
+        author_id: author.id,
+        comment: %{description: "My super comment"},
+        tags: [%{name: "one"}]
+      })
+
+    # Inside an embed, the keys the form library reads as its own are text, the form type follows
+    # from the record, and the entries of a list come under their position. A save closes the
+    # form, so each event gets a form of its own.
+    for params <- [
+          %{"comment" => nil},
+          %{"comment" => ""},
+          %{"tags" => nil},
+          %{"_index" => %{"a" => 1}, "_union_type" => [%{}], "_persistent_id" => %{"a" => 1}},
+          %{"id" => %{"a" => 1}},
+          %{"comment" => %{"_form_type" => "destroy"}},
+          %{"comment" => %{"_form_type" => "nope", "_index" => %{"a" => 1}}},
+          %{"comment" => %{"_form_type" => %{"a" => 1}, "_persistent_id" => %{"a" => 1}}},
+          %{"tags" => %{"0" => %{"_form_type" => "destroy", "name" => "n"}}},
+          %{"tags" => %{"0" => %{"_persistent_id" => %{"a" => 1}, "name" => "n"}}},
+          %{"tags" => %{"abc" => %{"name" => "n"}, "-1" => %{"name" => "m"}}}
+        ],
+        event <- ["validate", "save"] do
+      {:ok, view, _html} = live(conn, "/ash-embeds-posts/#{post.id}/edit")
+      form = with_target(view, "#auix-post-edit-modal [data-phx-component]")
+
+      assert is_binary(render_click(form, event, %{"post" => params})),
+             "#{event} #{inspect(params)}"
+
+      # None of them removes an entry of the post.
+      assert [_tag] = Ash.get!(Post, post.id).tags
+    end
   end
 end

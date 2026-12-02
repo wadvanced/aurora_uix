@@ -208,27 +208,12 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
       end)
 
     assert list_log =~ ~s(the value ["not-a-uuid", "other"] does not fit :id)
+
+    check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it()
+    check_after_a_filter_that_finds_nothing_selecting_the_page_an(conn)
   end
 
   # Ecto only: the Ecto CRUD module turns these database errors into no record itself.
-  test "an Ecto read with an id or a value that does not fit its column finds nothing" do
-    delete_all_inventory_data()
-    create_sample_products(1, :test)
-    get = %CtxCrudSpec{function_spec: &Inventory.get_product/2}
-    list = %CtxCrudSpec{function_spec: &Inventory.list_products/1}
-
-    assert CtxCrud.get(get, nil, []) == nil
-
-    log =
-      with_warning_level(fn ->
-        capture_log(fn ->
-          # A NUL the text column refuses.
-          assert CtxCrud.list(list, where: [{:name, :eq, "a" <> <<0>> <> "b"}]) == []
-        end)
-      end)
-
-    assert log =~ "a value does not fit its column"
-  end
 
   test "Test filters for many to one", %{conn: conn} do
     {view, locations} = prepare_filters_test(conn)
@@ -430,6 +415,56 @@ defmodule Aurora.UixWeb.Test.SpecialFieldsUITest do
     })
 
     view
+  end
+
+  # Part of "Test filters between".
+  @spec check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it() :: term()
+  defp check_an_ecto_read_with_an_id_or_a_value_that_does_not_fit_it do
+    delete_all_inventory_data()
+    create_sample_products(1, :test)
+    get = %CtxCrudSpec{function_spec: &Inventory.get_product/2}
+    list = %CtxCrudSpec{function_spec: &Inventory.list_products/1}
+
+    assert CtxCrud.get(get, nil, []) == nil
+
+    log =
+      with_warning_level(fn ->
+        capture_log(fn ->
+          # A NUL the text column refuses, and a text condition on binary data.
+          assert CtxCrud.list(list, where: [{:name, :eq, "a" <> <<0>> <> "b"}]) == []
+          assert CtxCrud.list(list, where: [{:image, :ilike, "%a%"}]) == []
+        end)
+      end)
+
+    assert log =~ "a value or a condition does not fit its column"
+
+    # A read that came back empty has no query to read another page with.
+    empty = CtxCrud.list(list, paginate: %{page: 1, per_page: 10}, where: [{:name, :eq, <<0>>}])
+    assert %{entries: [], pages_count: 0} = empty
+    assert CtxCrud.to_page(list, empty, 2) == empty
+  end
+
+  # Part of "Test filters between".
+  @spec check_after_a_filter_that_finds_nothing_selecting_the_page_an(Plug.Conn.t()) :: term()
+  defp check_after_a_filter_that_finds_nothing_selecting_the_page_an(conn) do
+    {view, _locations} = prepare_filters_test(conn)
+
+    view
+    |> set_filter_change(:filter_condition, :quantity_at_hand, :gt)
+    |> set_filter_change(:filter_from, :quantity_at_hand, "not a number")
+
+    capture_log(fn -> assert submitted_row_count(view) == 0 end)
+
+    render_change(view, "index-layout-change", %{"_target" => ["selected_in_page__"]})
+    render_click(view, "pagination_to_page", %{"page" => "2"})
+    render_click(view, "pagination_next", %{})
+
+    assert view
+           |> render()
+           |> LazyHTML.from_document()
+           |> LazyHTML.query("tbody tr")
+           |> Enum.count() ==
+             0
   end
 end
 

@@ -37,10 +37,25 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.Predefined.Color do
       |> assign(:text_color, contrast_text_color(value))
 
     ~H"""
-    <span class="auix-color" style={"background-color: #{@value}; color: #{@text_color};"}>
+    <span class="auix-color" style={color?(@value) && "background-color: #{@value}; color: #{@text_color};"}>
       {@value}
     </span>
     """
+  end
+
+  # The value goes into a `style` attribute: only a colour is written there, in hex, as a name, or
+  # as a colour function or a `var()` whose arguments hold no character that could end the
+  # declaration or open another function. Any other stored text is shown without a style.
+  @color_functions ~w(rgb rgba hsl hsla hwb lab lch oklab oklch color var)
+  @color ~r/\A(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,30}|(?<function>[a-zA-Z]{3,5})\([0-9a-zA-Z.,%\/\s+_-]{1,80}\))\z/
+
+  @spec color?(binary()) :: boolean()
+  defp color?(value) do
+    case Regex.named_captures(@color, String.trim(value)) do
+      %{"function" => ""} -> true
+      %{"function" => function} -> String.downcase(function) in @color_functions
+      nil -> false
+    end
   end
 
   # PRIVATE

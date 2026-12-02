@@ -179,14 +179,19 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
 
   @spec maybe_apply_where(map()) :: map()
   defp maybe_apply_where(
-         %{
-           auix: %{association: %{query_opts: query_opts} = association, entity: entity},
-           field: field
-         } = assigns
+         %{auix: %{association: association, entity: entity}, field: field} = assigns
        ) do
-    {custom_where, query_opts} = Keyword.pop(query_opts, :where)
+    {field_where, query_opts} = association |> Map.get(:query_opts, []) |> Keyword.pop(:where)
+    custom_where = child_where(assigns.auix, field, field_where)
 
-    case rows_where(entity, association.owner_key, association.related_key, custom_where) do
+    # A field without options keeps the rows its record was loaded with, unless the child
+    # resource's own views list with a `where`.
+    where =
+      if custom_where == [] and not is_map_key(association, :query_opts),
+        do: [],
+        else: rows_where(entity, association.owner_key, association.related_key, custom_where)
+
+    case where do
       [] ->
         assigns
 
@@ -202,6 +207,28 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToMany do
   end
 
   defp maybe_apply_where(assigns), do: assigns
+
+  @doc """
+  Adds the `where` the child resource's own views list with to the `where` of the field, so the
+  list shows no child those views would refuse to open.
+
+  ## Parameters
+  - `auix` (map()) - The parent `auix`, with `configurations`.
+  - `field` (map()) - The one-to-many field.
+  - `field_where` (term() | nil) - The `where` of the layout field.
+
+  ## Returns
+  list() - The conditions.
+  """
+  @spec child_where(map(), map(), term() | nil) :: list()
+  def child_where(auix, %{data: %{resource: resource}}, field_where) do
+    auix
+    |> Map.get(:configurations, %{})
+    |> BasicHelpers.resource_where(resource)
+    |> merge_custom_where(field_where)
+  end
+
+  def child_where(_auix, _field, field_where), do: merge_custom_where([], field_where)
 
   @spec merge_custom_where(list(), term() | nil) :: list()
   defp merge_custom_where(related_where, nil), do: related_where

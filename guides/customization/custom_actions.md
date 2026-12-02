@@ -304,6 +304,11 @@ event without the button:
 
 A one-to-many field that the form layout leaves out refuses `"auix_delete_child"` as well.
 
+The child delete of a one-to-many list is the event `"auix_delete_child"` with the child's `id`
+and the field's name as `association`. Before 0.1.8 it was `"delete"` with `context`,
+`get_function` and `delete_function`; a `"delete"` that still carries those keys is ignored, so
+an action of your own copied from the old default deletes nothing until it sends the new event.
+
 `replace_row_action: {:default_row_delete, ...}` and
 `replace_selected_action: {:default_selected_delete_all, ...}` keep the name, so the library still
 deletes for the replacement. A delete action of your own, under another name, deletes in its own

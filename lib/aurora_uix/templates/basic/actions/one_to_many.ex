@@ -71,7 +71,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
     ~H"""
       <.auix_link :if={@auix[:layout_type] == :form
             && BasicHelpers.primary_key_value(@auix.entity, @auix.primary_key) != nil}
-          navigate={"#{@auix.association.related_parsed_opts.index_new_link}?related_key=#{@auix.association.related_key}&parent_id=#{Map.get(@auix.entity, @auix.association.owner_key)}"}
+          navigate={"#{@auix.association.related_parsed_opts.index_new_link}?related_key=#{@auix.association.related_key}&parent_id=#{BasicHelpers.query_value(Map.get(@auix.entity, @auix.association.owner_key))}"}
           name={"auix-new-#{@auix.association.parsed_opts.module}__#{@field.key}-#{@auix.layout_type}"}>
         <.icon name="hero-plus" class="auix-icon-size-button"/>
       </.auix_link>
@@ -92,7 +92,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
   @spec show_child_action(map()) :: Rendered.t()
   def show_child_action(assigns) do
     ~H"""
-      <.auix_link navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{elem(@auix.row_info, 0)}/show"}
+      <.auix_link navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{BasicHelpers.path_segment(elem(@auix.row_info, 0))}/show"}
         name={"auix-show-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}>
           <.icon name="hero-eye" class="auix-icon-info"/>
       </.auix_link>
@@ -111,7 +111,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.OneToMany do
   @spec edit_child_action(map()) :: Rendered.t()
   def edit_child_action(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
-      <.auix_link navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{elem(@auix.row_info, 0)}/edit?related_key=#{@auix.association.related_key}&parent_id=#{Map.get(@auix.entity, @auix.association.owner_key)}"}
+      <.auix_link navigate={"/#{@auix.association.related_parsed_opts.uri_path}/#{BasicHelpers.path_segment(elem(@auix.row_info, 0))}/edit?related_key=#{@auix.association.related_key}&parent_id=#{BasicHelpers.query_value(Map.get(@auix.entity, @auix.association.owner_key))}"}
       name={"auix-edit-#{@auix.association.parsed_opts.module}__#{@auix.association.related_parsed_opts.module}-#{elem(@auix.row_info, 0)}"}>
           <.icon name="hero-pencil" class="auix-icon-safe"/>
       </.auix_link>

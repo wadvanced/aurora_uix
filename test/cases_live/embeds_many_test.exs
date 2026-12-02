@@ -4,6 +4,7 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
 
   alias Aurora.Uix.Guides.Accounts
   alias Aurora.Uix.Guides.Accounts.User
+  alias Aurora.Uix.Repo
   alias Aurora.Uix.Templates.Basic.EmbedsManyComponent
 
   auix_resource_metadata(:user, context: Accounts, schema: User)
@@ -56,12 +57,16 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
 
     {:ok, view, _html} = live(conn, "/embeds-many-users/#{user.id}/show")
 
-    # The show view has no entries to remove, and an index that is not a number removes none.
+    # The show view lists the entries: it adds, validates and removes none, and an index that is
+    # not a number removes none.
     embeds = with_target(view, ".auix-embeds-many-container")
 
     for {event, params} <- [
           {"remove-entry", %{"entry_index" => 0}},
           {"remove-entry", %{"entry_index" => "0"}},
+          {"toggle-add-embeds", %{}},
+          {"validate", %{"email" => "x@y.z"}},
+          {"add-embeds-many", %{"email" => "x@y.z", "name" => "N"}},
           {"no_such_event", %{}}
         ] do
       assert is_binary(render_click(embeds, event, params)), "#{event} #{inspect(params)}"
@@ -159,5 +164,48 @@ defmodule Aurora.UixWeb.Test.EmbedsManyTest do
                "x",
                socket
              )
+
+    check_an_entry_that_fails_its_validation_keeps_the_form_open(conn)
+    check_removing_the_last_entry_then_changing_and_saving_saves(conn)
+  end
+
+  # Part of "Create new user with emails".
+  @spec check_an_entry_that_fails_its_validation_keeps_the_form_open(Plug.Conn.t()) :: term()
+  defp check_an_entry_that_fails_its_validation_keeps_the_form_open(conn) do
+    delete_all_accounts_data()
+    [user] = create_sample_users(1, %{emails: [%{email: "only@test.com", name: "Work"}]})
+
+    {:ok, view, _html} = live(conn, "/embeds-many-users/#{user.id}/edit")
+
+    view
+    |> form("#auix-user-form", %{"user" => %{"emails" => %{"0" => %{"email" => "not an email"}}}})
+    |> render_submit()
+
+    assert has_element?(view, "#auix-user-form")
+    assert has_element?(view, "#flash-error", "emails.email:")
+    assert [%{email: "only@test.com"}] = Repo.get!(User, user.id).emails
+  end
+
+  # Part of "Create new user with emails".
+  @spec check_removing_the_last_entry_then_changing_and_saving_saves(Plug.Conn.t()) :: term()
+  defp check_removing_the_last_entry_then_changing_and_saving_saves(conn) do
+    delete_all_accounts_data()
+    [user] = create_sample_users(1, %{emails: [%{email: "only@test.com", name: "Work"}]})
+
+    {:ok, view, _html} = live(conn, "/embeds-many-users/#{user.id}/edit")
+
+    view
+    |> with_target(".auix-embeds-many-container")
+    |> render_click("remove-entry", %{"entry_index" => 0})
+
+    # The field now renders one hidden input, which the form submits as "", with the entries
+    # count showing in the collapsed field.
+    assert has_element?(view, "input[type='hidden'][name='user[emails]']")
+    assert view |> form("#auix-user-form") |> render_change() |> is_binary()
+    assert has_element?(view, "input[type='hidden'][name='user[emails]']")
+
+    view |> form("#auix-user-form") |> render_submit()
+
+    assert Repo.get!(User, user.id).emails == []
   end
 end

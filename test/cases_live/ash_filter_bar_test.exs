@@ -165,6 +165,9 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
                  "select[name='filter_condition__#{field}'] option[value='contains']"
                )
       end
+
+      check_a_date_no_date_input_sends_with_a_year_the_database_doe(conn)
+      check_selecting_the_page_or_every_record_selects_only_what_th(conn)
     end
   end
 
@@ -237,5 +240,41 @@ defmodule Aurora.UixWeb.Test.AshFilterBarTest do
     })
 
     view
+  end
+
+  # Part of "the condition select offers no contains option for non-text fields".
+  @spec check_a_date_no_date_input_sends_with_a_year_the_database_doe(Plug.Conn.t()) :: term()
+  defp check_a_date_no_date_input_sends_with_a_year_the_database_doe(conn) do
+    {view, _authors} = prepare_filters_test(conn)
+    total = submitted_row_count(view)
+
+    for value <- ["-9999-01-01T00:00", "99999-01-01T00:00", "0000-01-01T00:00"] do
+      set_filter_change(view, :filter_condition, :published_at, :gt)
+      set_filter_change(view, :filter_from, :published_at, value)
+      assert submitted_row_count(view) == total, value
+    end
+  end
+
+  # Part of "the condition select offers no contains option for non-text fields".
+  @spec check_selecting_the_page_or_every_record_selects_only_what_th(Plug.Conn.t()) :: term()
+  defp check_selecting_the_page_or_every_record_selects_only_what_th(conn) do
+    for select <- [
+          &render_change(&1, "index-layout-change", %{"_target" => ["selected_in_page__"]}),
+          &render_click(&1, "selected-toggle_all", %{"state" => "true"})
+        ] do
+      {view, _authors} = prepare_filters_test(conn)
+      set_filter_change(view, :filter_condition, :title, :eq)
+      set_filter_change(view, :filter_from, :title, "post_group_3d-1")
+      assert submitted_row_count(view) == 1
+
+      select.(view)
+      render_async(view)
+      %{socket: %{assigns: %{auix: auix}}} = :sys.get_state(view.pid)
+      assert MapSet.size(auix.selection.selected) == 1
+
+      render_click(view, "selected-delete_all", %{})
+      render_async(view)
+      assert Post |> Ash.read!() |> length() == 10
+    end
   end
 end

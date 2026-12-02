@@ -58,7 +58,12 @@ defmodule Aurora.UixWeb.Test.PredefinedRenderersTest do
 
   describe "index layout" do
     test "renders every renderer's read-only widget", %{conn: conn} do
-      seed(%{inactive: true, status: "shipped", quantity_at_hand: Decimal.new(50)})
+      seed(%{
+        reference: "#3366ff",
+        inactive: true,
+        status: "shipped",
+        quantity_at_hand: Decimal.new(50)
+      })
 
       {:ok, view, _html} = live(conn, "/predefined-renderers-products")
 
@@ -86,6 +91,20 @@ defmodule Aurora.UixWeb.Test.PredefinedRenderersTest do
       assert has_element?(view, "div.auix-progress .auix-progress-label", "50%")
       assert has_element?(view, ".auix-show-field .auix-label", "URL")
       assert has_element?(view, "a.auix-url")
+
+      # A stored value with a scheme a link refuses shows as text, not as a link, and one that
+      # is no colour is not written into a style.
+      scripted_id =
+        seed(%{description: "javascript:alert(1)", reference: "red;position:fixed;inset:0"})
+
+      {:ok, scripted, _html} = live(conn, "/predefined-renderers-products/#{scripted_id}/show")
+
+      refute has_element?(scripted, "a.auix-url")
+      assert has_element?(scripted, ".auix-show-field span", "javascript:alert(1)")
+      refute has_element?(scripted, "span.auix-color[style*='position']")
+      assert has_element?(scripted, "span.auix-color", "red;position:fixed;inset:0")
+
+      check_a_value_the_widgets_cannot_show_leaves_the_form_alive_a(conn)
     end
   end
 
@@ -105,6 +124,26 @@ defmodule Aurora.UixWeb.Test.PredefinedRenderersTest do
       assert has_element?(view, "[name='product[quantity_at_hand]']")
       assert has_element?(view, "[name='product[description]']")
     end
+  end
+
+  # Part of "renders every renderer's read-only widget".
+  @spec check_a_value_the_widgets_cannot_show_leaves_the_form_alive_a(Plug.Conn.t()) :: term()
+  defp check_a_value_the_widgets_cannot_show_leaves_the_form_alive_a(conn) do
+    product_id = seed(%{inactive: true, reference: "#aabbcc"})
+
+    # The widgets of the library's catalog take the single value their inputs submit. A save
+    # closes the form, so each event gets a form of its own.
+    for value <- [%{"a" => "b"}, [%{"a" => 1}], [1000]],
+        key <- ~w(inactive status reference quantity_at_hand description),
+        event <- ["validate", "save"] do
+      {:ok, view, _html} = live(conn, "/predefined-renderers-products/#{product_id}/edit")
+      form = with_target(view, "#auix-product-edit-modal [data-phx-component]")
+
+      assert is_binary(render_click(form, event, %{"product" => %{key => value}})),
+             "#{event} #{key} #{inspect(value)}"
+    end
+
+    assert %{inactive: true, reference: "#aabbcc"} = Inventory.get_product(product_id)
   end
 end
 

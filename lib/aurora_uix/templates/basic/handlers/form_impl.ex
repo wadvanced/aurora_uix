@@ -267,12 +267,17 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
         _cleared -> []
       end
 
+    # The field name comes from the client: one the form does not toggle changes nothing.
     # Retargeting is not cosmetic: it both stops this clause from matching its own recursive call
     # and points `used_input?/1` at the field the user actually changed.
-    params
-    |> Map.update(auix.module, %{}, &Map.put(&1, field_key, ["" | values]))
-    |> Map.put("_target", [auix.module, field_key])
-    |> then(&auix_handle_event("validate", &1, socket))
+    if BasicHelpers.toggle_all_field?(auix, field_key) do
+      params
+      |> Map.update(auix.module, %{}, &Map.put(&1, field_key, ["" | values]))
+      |> Map.put("_target", [auix.module, field_key])
+      |> then(&auix_handle_event("validate", &1, socket))
+    else
+      {:noreply, socket}
+    end
   end
 
   def auix_handle_event(
@@ -451,26 +456,35 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
   def conditional_route_back(
         %{
           assigns: %{
-            auix: %{routing_stack: routing_stack, entity: entity, primary_key: primary_key}
+            auix: %{routing_stack: routing_stack, entity: entity, primary_key: primary_key} = auix
           }
         } =
           socket,
         :new,
         true
       ) do
-    {new_routing_stack, original_path} = Stack.pop!(routing_stack)
+    # The stack comes from the link that opened the form: it may hold nothing, or an origin that
+    # is not this resource's index. The edit path is the view's own.
+    origin_path = origin_path(routing_stack)
+    base_path = edit_base_path(auix[:uri_path], origin_path)
 
-    original_path
-    |> Map.get(:path)
-    |> URI.parse()
-    |> Map.get(:path)
-    |> then(&"#{&1}/#{BasicHelpers.primary_key_value(entity, primary_key)}/edit")
-    |> then(
-      &assign_auix(
-        socket,
-        :routing_stack,
-        Stack.push(new_routing_stack, %{type: :navigate, path: &1})
-      )
+    id_segment =
+      entity
+      |> BasicHelpers.primary_key_value(primary_key)
+      |> to_string()
+      |> URI.encode(&URI.char_unreserved?/1)
+
+    # The origin is dropped when it is this resource's index, which the edit path falls back to
+    # by itself. Any other origin, such as the form of a parent, stays the way back.
+    kept_stack =
+      if origin_path in [nil, base_path],
+        do: without_origin(routing_stack),
+        else: routing_stack
+
+    socket
+    |> assign_auix(
+      :routing_stack,
+      Stack.push(kept_stack, %{type: :navigate, path: "#{base_path}/#{id_segment}/edit"})
     )
     |> auix_route_back()
   end
@@ -546,6 +560,27 @@ defmodule Aurora.Uix.Templates.Basic.Handlers.FormImpl do
        do: Map.put(params, Atom.to_string(key), Map.get(entity, key))
 
   defp put_parent_key(params, _auix), do: params
+
+  # The path of the entry a form was opened from, without its query.
+  @spec origin_path(struct()) :: binary() | nil
+  defp origin_path(%Stack{values: []}), do: nil
+
+  defp origin_path(stack) do
+    case Stack.pop!(stack) do
+      {_rest, %{path: path}} when is_binary(path) -> path |> URI.parse() |> Map.get(:path)
+      _other -> nil
+    end
+  end
+
+  @spec without_origin(struct()) :: struct()
+  defp without_origin(%Stack{values: []} = stack), do: stack
+  defp without_origin(stack), do: stack |> Stack.pop!() |> elem(0)
+
+  @spec edit_base_path(term(), binary() | nil) :: binary()
+  defp edit_base_path(uri_path, _origin_path) when is_binary(uri_path) and uri_path != "",
+    do: "/#{uri_path}"
+
+  defp edit_base_path(_uri_path, origin_path), do: origin_path || ""
 
   # LiveView cannot consume an upload that is still transferring, and a save can arrive first.
   @spec upload_in_progress?(Socket.t(), atom()) :: boolean()

@@ -118,11 +118,16 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.ManyToOne do
     names
     |> Tuple.to_list()
     |> List.first()
-    |> then(&%{&1 => form[&1].value})
+    |> then(&%{&1 => related_record(form[&1].value)})
     |> then(&put_in(assigns, [:auix, :entity], &1))
     |> put_in([:auix, :layout_type], :show)
     |> parse_many_to_one_value()
   end
+
+  # The form holds the related record, or whatever the client submitted under its name.
+  @spec related_record(term()) :: map() | nil
+  defp related_record(value) when is_map(value), do: value
+  defp related_record(_value), do: nil
 
   # Sets the resource for a many-to-one association, updating assigns
   @spec set_many_to_one_resource(map()) :: map()

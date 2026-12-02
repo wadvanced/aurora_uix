@@ -261,18 +261,8 @@ defmodule Aurora.UixWeb.Test.EventsTest do
       assert_patch(view, "/events-products")
       refute has_element?(view, "#auix-product-show-modal")
       assert has_element?(view, "#flash-info", "Item deleted successfully")
-    end
 
-    test "closes when the re-read within the where finds nothing", %{conn: conn} do
-      delete_all_inventory_data()
-      %{"id_test-1" => product} = create_sample_products(1, :test)
-      {:ok, view, _} = live(conn, "/events-products/#{product.id}/show")
-      Inventory.delete_product(product)
-
-      Events.updated(product)
-
-      assert_patch(view, "/events-products")
-      assert has_element?(view, "#flash-error", "Item not found")
+      check_closes_when_the_re_read_within_the_where_finds_nothing(conn)
     end
   end
 
@@ -295,19 +285,8 @@ defmodule Aurora.UixWeb.Test.EventsTest do
       request_close(view)
 
       assert has_element?(view, "#auix-product-discard-confirm-modal")
-    end
 
-    test "closes when the re-read within the where finds nothing", %{conn: conn} do
-      delete_all_inventory_data()
-      %{"id_test-1" => product} = create_sample_products(1, :test)
-      {:ok, view, _} = live(conn, "/events-products/#{product.id}/edit")
-      Inventory.delete_product(product)
-
-      # The form closes, so it cannot save the record again.
-      Events.updated(product)
-
-      assert_patch(view, "/events-products")
-      assert has_element?(view, "#flash-error", "Item not found")
+      check_closes_when_the_re_read_within_the_where_finds_nothing_2(conn)
     end
 
     test "stays open and reports a delete", %{conn: conn} do
@@ -367,6 +346,35 @@ defmodule Aurora.UixWeb.Test.EventsTest do
     view
     |> with_target("#auix-product-edit-modal [data-phx-component]")
     |> render_click("auix_request_close", %{})
+  end
+
+  # Part of "closes on :deleted".
+  @spec check_closes_when_the_re_read_within_the_where_finds_nothing(Plug.Conn.t()) :: term()
+  defp check_closes_when_the_re_read_within_the_where_finds_nothing(conn) do
+    delete_all_inventory_data()
+    %{"id_test-1" => product} = create_sample_products(1, :test)
+    {:ok, view, _} = live(conn, "/events-products/#{product.id}/show")
+    Inventory.delete_product(product)
+
+    Events.updated(product)
+
+    assert_patch(view, "/events-products")
+    assert has_element?(view, "#flash-error", "Item not found")
+  end
+
+  # Part of "keeps typed input and reports an update".
+  @spec check_closes_when_the_re_read_within_the_where_finds_nothing_2(Plug.Conn.t()) :: term()
+  defp check_closes_when_the_re_read_within_the_where_finds_nothing_2(conn) do
+    delete_all_inventory_data()
+    %{"id_test-1" => product} = create_sample_products(1, :test)
+    {:ok, view, _} = live(conn, "/events-products/#{product.id}/edit")
+    Inventory.delete_product(product)
+
+    # The form closes, so it cannot save the record again.
+    Events.updated(product)
+
+    assert_patch(view, "/events-products")
+    assert has_element?(view, "#flash-error", "Item not found")
   end
 end
 

@@ -90,7 +90,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.EmbedsMany do
   @spec footer_enable_add_entry(map()) :: Rendered.t()
   def footer_enable_add_entry(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
-      <%= if Enum.count(@auix.form[@field.key].value) > 0 do %>
+      <%= if @auix.form[@field.key].value not in [nil, [], "", %{}] do %>
         <.button type="button" class="auix-button--alt" phx-click="toggle-add-embeds" phx-target={@target}>
           <.icon name="hero-plus" class="auix-icon-size-button" />
           <span>{dt("Add new entry")}</span>
@@ -141,7 +141,7 @@ defmodule Aurora.Uix.Templates.Basic.Actions.EmbedsMany do
   def remove_entry(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
       <.live_component 
-        id={"auix-remove-button-#{@entry_index}"}
+        id={"auix-remove-button-#{@auix.form[@field.key].id}-#{@entry_index}"}
         module={ConfirmButton}
         class="auix-button--iconized"
         value={%{entry_index: @entry_index}}

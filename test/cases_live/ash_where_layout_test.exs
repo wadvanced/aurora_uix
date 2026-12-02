@@ -51,6 +51,8 @@ defmodule Aurora.UixWeb.Test.AshWhereLayoutTest do
     {:ok, view, _html} = live(conn, "/ash-where-layout-authors")
 
     assert column_texts(view, 2) == @test_names
+
+    check_a_page_change_keeps_the_index_where_and_order(conn)
   end
 
   @spec create_shuffled_authors(list(binary())) :: :ok
@@ -71,5 +73,37 @@ defmodule Aurora.UixWeb.Test.AshWhereLayoutTest do
     |> LazyHTML.from_document()
     |> LazyHTML.query("#auix-table-ash-where-layout-authors-index tr td:nth-of-type(#{position})")
     |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  # Part of "index where and order_by select and sort the rows".
+  @spec check_a_page_change_keeps_the_index_where_and_order(Plug.Conn.t()) :: term()
+  defp check_a_page_change_keeps_the_index_where_and_order(conn) do
+    delete_all_blog_data()
+
+    # 45 authors inside the where, 45 outside it, 40 rows per page.
+    for group <- ["06", "90"], index <- 1..45 do
+      number = String.pad_leading("#{index}", 3, "0")
+      create_shuffled_authors(["test_order-#{group}-#{number}"])
+    end
+
+    last_inside = Enum.map(41..45, &"Author test_order-06-0#{&1}")
+
+    {:ok, view, _html} = live(conn, "/ash-where-layout-authors")
+    assert length(column_texts(view, 2)) == 40
+
+    render_click(view, "pagination_to_page", %{"page" => "2"})
+    assert column_texts(view, 2) == last_inside
+
+    # The infinite scroll reads the next page with the same query.
+    {:ok, scrolled, _html} = live(conn, "/ash-where-layout-authors")
+
+    render_click(scrolled, "pagination_next", %{
+      "pagination_disabled?" => true,
+      "items_per_page" => 40
+    })
+
+    scrolled_names = column_texts(scrolled, 2)
+    assert Enum.all?(scrolled_names, &String.starts_with?(&1, "Author test_order-06-"))
+    assert Enum.take(scrolled_names, -5) == last_inside
   end
 end

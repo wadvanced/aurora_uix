@@ -339,13 +339,35 @@ Each field in the resource metadata is a `Aurora.Uix.Field` struct with the foll
 
 A save keeps only the fields the form layout places that are neither `readonly`, `disabled` nor
 `omitted`; a value the client sends for any other field is dropped before your changeset sees it.
-Keys that start with `_` are kept. A field a renderer of your own renders, an embed or association
-included, is saved as that renderer sends it. Inside an embed or a one-to-one form the rule applies
-with that form's own layout: an `embeds_one` or one-to-one form takes its `readonly` values from the
-record it edits. An `embeds_many` entry of a schema without a primary key keeps the read-only values
-it submits, because the backend rebuilds each such entry from the form. A list the default renderer
-shows read-only, such as an array of values, is not saved unless a renderer of your own renders an
-input for it.
+Keys that start with `_` are kept: name a control of your own under the form that way, such as a
+submit button `product[_send_now]`. A key that names no field the form offers is dropped with no
+error on the page, and the save logs a warning that names it.
+
+A renderer of your own writes a field in its own shape, and the save takes what it sends, when it
+is declared for the form: with `edit_renderer:`, with `renderer:` on the field in the form layout
+itself, or in the form layout's `renderers:` table. A `renderer:` of the resource metadata, which
+the layouts share, and an entry of another `renderers:` table, do so for a field of
+one input only. An association, an embed and a list the default renderer only shows keep the rules
+of the default renderer under such a renderer, because it may leave the form to the default one:
+declare `edit_renderer:` for a renderer that writes their inputs in the form. The renderers of the
+library's catalog, such as `:badge` or `:toggle_switch`, take the single value their input submits.
+
+Inside an embed or a one-to-one form the rule applies with that form's own layout: an `embeds_one`
+or one-to-one form takes its `readonly` values from the record it edits, and one that offers
+nothing for editing writes nothing to a record without it. An `embeds_many` entry of a schema
+without a primary key keeps the read-only values it submits, because the backend rebuilds each
+such entry from the form. A list the default renderer shows read-only, such as an array of values,
+is not saved unless a renderer declared for the form renders an input for it.
+
+`omitted` and `hidden` shape the forms, the show views and the default index. A field you name in
+`index_columns` is a column of that index whatever they say.
+
+The options of a select, the candidates of a many-to-many and the rows of a one-to-many list are
+read with the field's own `query_opts` and with the `where` the related resource's own views list
+with: its index layout's, or else the resource's. A select or a many-to-many also lists the records
+the field already holds, whatever that `where` says, so a form never loses the value it opened
+with. That `where` bounds what a form lists, not what it saves: your changeset or action refuses an
+id it must not take.
 
 ### Field Data
 

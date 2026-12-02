@@ -59,7 +59,7 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
     # A value that does not fit its column, from a configured `where` or the filter bar; the read
     # returns no records instead of crashing.
     error ->
-      if unfit_value_error?(error) do
+      if unfit_value_error?(error, Keyword.get(opts, :where)) do
         warn_unfit_value(error, Keyword.get(opts, :where))
         empty_list(opts)
       else
@@ -90,11 +90,15 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
   @spec to_page(CrudSpec.t(), Pagination.t(), integer(), keyword()) :: Pagination.t()
   def to_page(crud_spec, pagination, page, opts \\ [])
 
+  # A read that came back empty holds no query to read another page with.
+  def to_page(_crud_spec, %{repo_module: nil} = pagination, _page, _opts),
+    do: %{pagination | entries: []}
+
   def to_page(_crud_spec, pagination, page, _opts) do
     CtxCore.to_page(pagination, page)
   rescue
     error ->
-      if unfit_value_error?(error) do
+      if unfit_value_error?(error, Keyword.get(pagination.opts, :where)) do
         warn_unfit_value(error, Keyword.get(pagination.opts, :where))
         %{pagination | entries: [], page: page}
       else
@@ -133,7 +137,7 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
     # An id from the URL or an event that does not fit the key, such as "abc" or a number beyond
     # the column's range for an integer key, names no record.
     error ->
-      if unfit_value_error?(error), do: nil, else: reraise(error, __STACKTRACE__)
+      if unfit_value_error?(error, nil), do: nil, else: reraise(error, __STACKTRACE__)
   end
 
   @doc """
@@ -306,27 +310,52 @@ defmodule Aurora.Uix.Integration.Ctx.Crud do
 
   # Errors of a value that does not fit its column: Ecto's cast, the driver's encoding (a number
   # beyond the column's range) and text PostgreSQL refuses (a NUL, or a character its encoding
-  # lacks). Any other database error, such as a division by zero in the query itself, still raises.
+  # lacks). A text condition on a column whose type has no operator for it, such as the filter
+  # bar's `contains` on a native enum or on binary data, is read the same way. Any other database
+  # error, such as a division by zero or a missing function in the query itself, still raises.
   @unfit_value_codes ["22021", "22P05"]
+  @no_operator_code "42883"
+  @text_conditions [:ilike, :like]
 
-  @spec unfit_value_error?(Exception.t()) :: boolean()
-  defp unfit_value_error?(%Ecto.Query.CastError{}), do: true
-  defp unfit_value_error?(%DBConnection.EncodeError{}), do: true
+  @spec unfit_value_error?(Exception.t(), term()) :: boolean()
+  defp unfit_value_error?(%Ecto.Query.CastError{}, _where), do: true
+  defp unfit_value_error?(%DBConnection.EncodeError{}, _where), do: true
 
-  defp unfit_value_error?(%{__struct__: Postgrex.Error, postgres: %{pg_code: code}}),
-    do: code in @unfit_value_codes
+  defp unfit_value_error?(%{__struct__: Postgrex.Error, postgres: %{pg_code: code}}, where),
+    do: code in @unfit_value_codes or (code == @no_operator_code and text_condition?(where))
 
-  defp unfit_value_error?(_error), do: false
+  defp unfit_value_error?(_error, _where), do: false
+
+  # The read holds a text condition, as the filter bar's `contains` builds it. Without one, a
+  # missing operator is an error of the query itself.
+  @spec text_condition?(term()) :: boolean()
+  defp text_condition?(where) when is_list(where),
+    do:
+      Enum.any?(
+        where,
+        &match?({_field, condition, _value} when condition in @text_conditions, &1)
+      )
+
+  defp text_condition?(_where), do: false
 
   # Only Ecto's cast error names the value; the others are logged without it.
   @spec warn_unfit_value(Exception.t(), list() | nil) :: :ok
   defp warn_unfit_value(%Ecto.Query.CastError{value: value}, where),
     do: IntegrationCrud.warn_unfit_values([value], where)
 
-  defp warn_unfit_value(_error, _where) do
+  defp warn_unfit_value(error, _where) do
     Logger.warning(
-      "aurora_uix: a read returned no records because a value does not fit its column. " <>
-        "The value comes from a `where` the layout or resource configures, or from the filter bar."
+      "aurora_uix: a read returned no records because a value or a condition does not fit its " <>
+        "column. " <>
+        "The value comes from a `where` the layout or resource configures, or from the filter " <>
+        "bar." <> database_message(error)
     )
   end
+
+  # What the database said, which names the column type and the operator; never the value.
+  @spec database_message(Exception.t()) :: binary()
+  defp database_message(%{__struct__: Postgrex.Error, postgres: %{code: code, pg_code: pg_code}}),
+    do: " The database reports #{code} (#{pg_code})."
+
+  defp database_message(_error), do: ""
 end
