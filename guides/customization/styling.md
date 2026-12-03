@@ -248,7 +248,7 @@ Tailwind v3 ships a preflight, so skip `auix-baseline.css` as for v4.
 | `--auix-box-size-unit` | `1rem` | Select chevron size |
 | `--auix-line-height-default` | `1.250rem` | Default line height |
 | `--auix-line-height-relaxed` | `1.5rem` | Relaxed/spacious line height |
-| `--auix-line-height-title` | `1.75rem` | Header title line height |
+| `--auix-line-height-title` | `1.4` | Line height of header and card titles; unitless, so it scales with the title's font size |
 | `--auix-border-radius-default` | `0.5rem` | Inputs, selects, text areas, buttons, tabs and menu items |
 | `--auix-border-radius-small` | `0.250rem` | Checkboxes, filter inputs and the copy toast |
 | `--auix-border-radius-large` | `1rem` | Modals and large containers |
@@ -674,7 +674,7 @@ class. A variant row lists what the variant adds to its base class.
 | `.auix-items-card-item-group` | Card header: checkbox, heading and ⋮ menu | `--auix-gap-minimal`, `--auix-padding-panel` |
 | `.auix-items-card-select` | Checkbox slot of the card header; a 44px target centering the checkbox | `--auix-touch-target-size` |
 | `.auix-items-card-heading` | Title and subtitle column of the card header | Structural only |
-| `.auix-items-card-title` | Card title | `--auix-font-size-subtitle`, `--auix-font-weight-bold`, `--auix-line-height-relaxed` |
+| `.auix-items-card-title` | Card title | `--auix-font-size-subtitle`, `--auix-font-weight-bold`, `--auix-line-height-title` |
 | `.auix-items-card-subtitle` | Card subtitle | `--auix-font-size-label`, `--auix-color-text-secondary` |
 | `.auix-items-card-item` | Card body | `--auix-gap-label`, `--auix-gap-default`, `--auix-padding-panel`, `--auix-gap-large` |
 | `.auix-items-card-item-fieldset` | One `label · value` row of a card | `--auix-items-card-label-width`, `--auix-padding-control` |
@@ -725,7 +725,7 @@ class. A variant row lists what the variant adds to its base class.
 | `.auix-show-content` | Bordered container of the show-view fields; frameless below the `sm` breakpoint | `--auix-gap-container`, `--auix-padding-container`, `--auix-border-width-default`, `--auix-border-style-default`, `--auix-color-show-content-border`, `--auix-border-radius-medium`, `--auix-color-show-content-bg`, `--auix-gap-xl` |
 | `.auix-show-container` | Show view; framed as a card from the `md` breakpoint up, unframed inside a modal | `--auix-border-width-default`, `--auix-border-style-default`, `--auix-color-show-content-border`, `--auix-border-radius-large`, `--auix-color-show-content-bg`, `--auix-shadow-lg` |
 | `.auix-header-title-container` | Title and subtitle column of a header | `--auix-gap-default` |
-| `.auix-header-title` | Header title; the index page title is larger | `--auix-font-size-title`, `--auix-font-weight-bold`, `--auix-line-height-title`, `--auix-color-header-title-text`, `--auix-font-size-page-title`, `--auix-font-size-subtitle`, `--auix-line-height-relaxed` |
+| `.auix-header-title` | Header title; the index page title is larger | `--auix-font-size-title`, `--auix-font-weight-bold`, `--auix-line-height-title`, `--auix-color-header-title-text`, `--auix-font-size-page-title`, `--auix-font-size-subtitle` |
 | `.auix-header-subtitle` | Header subtitle | `--auix-font-size-caption`, `--auix-line-height-default`, `--auix-color-header-subtitle-text` |
 | `.auix-inline-container` | `inline` layout: fields in a row from the `md` breakpoint up | `--auix-gap-xl` |
 | `.auix-stacked-container` | `stacked` layout: fields in a column | `--auix-gap-xl` |
