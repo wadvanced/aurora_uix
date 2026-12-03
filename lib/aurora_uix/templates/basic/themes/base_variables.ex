@@ -19,7 +19,7 @@ defmodule Aurora.Uix.Templates.Basic.Themes.BaseVariables do
 
     --auix-line-height-default: 1.250rem;
     --auix-line-height-relaxed: 1.5rem;
-    --auix-line-height-title: 1.75rem;
+    --auix-line-height-title: 1.4;
 
     --auix-border-radius-default: 0.5rem;
     --auix-border-radius-small: 0.250rem;

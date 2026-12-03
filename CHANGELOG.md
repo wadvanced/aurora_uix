@@ -14,6 +14,11 @@
   - ash: 3.38.1 -> 3.39.0
   - image: 0.74.0 -> 0.75.0
 
+### Fixed
+
+- **Wrapped titles overlapping**: `--auix-line-height-title` is now unitless (`1.4`) and scales with the title font.
+- **Controls overflowing index cards**: inputs, selects and textareas stay within their container.
+
 ## [0.2.1] - 2026-12-02
 
 **Reusable components, index cards and a refreshed look**

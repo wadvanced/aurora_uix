@@ -82,6 +82,7 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
   .auix-textarea {
     box-sizing: border-box;
     display: block;
+    max-width: 100%;
     min-height: 5.25rem;
     margin: 0;
     padding: var(--auix-padding-default) var(--auix-padding-control);
@@ -131,6 +132,7 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
   rule(:_auix_input, """
   .auix-input {
     box-sizing: border-box;
+    max-width: 100%;
     height: var(--auix-control-height);
     margin: 0;
     padding: 0 var(--auix-padding-control);
@@ -943,6 +945,7 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
   rule(:auix_select, """
   .auix-select {
     box-sizing: border-box;
+    max-width: 100%;
     height: var(--auix-control-height);
     margin: 0;
     padding: 0 var(--auix-padding-control);
@@ -1179,19 +1182,16 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
   .auix-index-container > .auix-header .auix-header-title,
   .auix-index-container > .auix-header--top-actions .auix-header-title {
     font-size: var(--auix-font-size-page-title);
-    line-height: 2rem;
   }
 
   @media (max-width: #{breakpoint(:sm)}) {
     .auix-header-title {
       font-size: var(--auix-font-size-subtitle);
-      line-height: var(--auix-line-height-relaxed);
     }
 
     .auix-index-container > .auix-header .auix-header-title,
     .auix-index-container > .auix-header--top-actions .auix-header-title {
       font-size: var(--auix-font-size-title);
-      line-height: var(--auix-line-height-title);
     }
   }
   """)
@@ -1737,6 +1737,14 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
     color: var(--auix-color-text-primary);
     overflow-wrap: anywhere;
   }
+
+  .auix-items-card-item-value .auix-input,
+  .auix-items-card-item-value .auix-input--errors,
+  .auix-items-card-item-value .auix-textarea,
+  .auix-items-card-item-value .auix-textarea--errors,
+  .auix-items-card-item-value .auix-select {
+    width: 100%;
+  }
   """)
 
   rule(:auix_items_card_list, """
@@ -1782,7 +1790,7 @@ defmodule Aurora.Uix.Templates.Basic.Themes.Base do
   .auix-items-card-title {
     font-size: var(--auix-font-size-subtitle);
     font-weight: var(--auix-font-weight-bold);
-    line-height: var(--auix-line-height-relaxed);
+    line-height: var(--auix-line-height-title);
   }
   """)
 
