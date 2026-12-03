@@ -55,8 +55,12 @@ defmodule Aurora.UixWeb.Test.Mirror do
     taken as the block when no block is given.
   - `block` (keyword()) - The `auix_resource_metadata` body.
 
+  The `:product` resource also declares the resources of the embeds nested in its embeds,
+  `:product__packaging__inserts` and `:product__contacts__phones`, which the library does not
+  create; any other `name` declares none.
+
   ## Returns
-  Macro.t() - The quoted `auix_resource_metadata` call.
+  Macro.t() - The quoted `auix_resource_metadata` calls.
   """
   @spec mirror_resource(atom(), keyword(), keyword()) :: Macro.t()
   defmacro mirror_resource(name, opts \\ [], block \\ [do: nil]) do
@@ -68,12 +72,15 @@ defmodule Aurora.UixWeb.Test.Mirror do
     schema = Keyword.get(opts, :schema, name)
     backend = Module.get_attribute(__CALLER__.module, :mirror_backend)
     source_lines = source_lines(backend, schema)
+    nested = if name == :product, do: nested_resources(backend), else: []
 
     quote do
       auix_resource_metadata unquote(name) do
         unquote(source_lines)
         unquote(block[:do])
       end
+
+      unquote_splicing(nested)
     end
   end
 
@@ -119,6 +126,41 @@ defmodule Aurora.UixWeb.Test.Mirror do
       context(Aurora.Uix.Test.MirrorCtx)
       schema(unquote(ctx_module))
     end
+  end
+
+  @spec nested_resources(:ash | :ctx) :: [Macro.t()]
+  defp nested_resources(:ash) do
+    [
+      quote(
+        do:
+          auix_resource_metadata(:product__packaging__inserts,
+            ash_resource: Aurora.Uix.Test.MirrorAsh.PackagingInsert
+          )
+      ),
+      quote(
+        do:
+          auix_resource_metadata(:product__contacts__phones,
+            ash_resource: Aurora.Uix.Test.MirrorAsh.ContactPhone
+          )
+      )
+    ]
+  end
+
+  defp nested_resources(:ctx) do
+    [
+      quote(
+        do:
+          auix_resource_metadata(:product__packaging__inserts,
+            schema: Aurora.Uix.Test.MirrorCtx.Product.Packaging.Insert
+          )
+      ),
+      quote(
+        do:
+          auix_resource_metadata(:product__contacts__phones,
+            schema: Aurora.Uix.Test.MirrorCtx.Product.Contact.Phone
+          )
+      )
+    ]
   end
 
   @spec modules(atom()) :: {module(), module()}

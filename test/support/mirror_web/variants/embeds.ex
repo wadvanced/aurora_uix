@@ -39,6 +39,22 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.Embeds do
             stacked([:packaging, :contacts])
           end
         end
+
+        edit_layout :product__packaging do
+          stacked([:material, :fragile, :notes])
+        end
+
+        show_layout :product__packaging do
+          stacked([:material, :fragile, :notes])
+        end
+
+        edit_layout :product__contacts do
+          stacked([:email, :name])
+        end
+
+        show_layout :product__contacts do
+          stacked([:email, :name])
+        end
       end
     end
   end

@@ -19,6 +19,14 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.ContextFunctions do
         ]
       )
 
+      auix_resource_metadata(:product__packaging__inserts,
+        schema: Aurora.Uix.Test.MirrorCtx.Product.Packaging.Insert
+      )
+
+      auix_resource_metadata(:product__contacts__phones,
+        schema: Aurora.Uix.Test.MirrorCtx.Product.Contact.Phone
+      )
+
       auix_create_ui do
         index_columns(:product, [:reference, :name])
       end
