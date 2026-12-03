@@ -16,12 +16,8 @@
 
 ### Fixed
 
-- **Wrapped titles overlapping**: `--auix-line-height-title` is now the unitless `1.4`, and every header
-  title and card title uses it, so a title that wraps keeps a readable line height when a host raises
-  `--auix-font-size-title`, `--auix-font-size-page-title` or `--auix-font-size-subtitle`.
-- **Controls spilling past their container**: an input, select or textarea no longer grows wider than the
-  element that holds it, and one rendered in an index card value (for example by an `index_renderer:`)
-  takes the full width of the card.
+- **Wrapped titles overlapping**: `--auix-line-height-title` is now unitless (`1.4`) and scales with the title font.
+- **Controls overflowing index cards**: inputs, selects and textareas stay within their container.
 
 ## [0.2.1] - 2026-12-02
 
