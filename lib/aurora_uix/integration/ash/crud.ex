@@ -334,23 +334,47 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
   # the order of the submitted one, without the entries it leaves out, so a removed entry does
   # not hand its values to another one, nor to one added in the same edit. Embedded entries are
   # paired with none when only new ones are submitted; a relationship keeps its loaded records.
+  # The pairing goes into the lists of a nested record and of each paired entry.
   @spec pair_entries_by_key(struct(), term()) :: struct()
   defp pair_entries_by_key(%_{} = entity, attrs) when is_non_struct_map(attrs) do
     Enum.reduce(attrs, entity, fn {name, submitted}, acc ->
-      with {:ok, key} <- nested_list_key(acc, name),
-           [%resource{} | _rest] = stored <- Map.get(acc, key),
-           true <- ResourceInfo.resource?(resource),
-           [_one | _more] = primary_key <- ResourceInfo.primary_key(resource),
-           {:ok, paired} <- pair_entries(stored, submitted_entries(submitted), primary_key),
-           true <- paired != [] or ResourceInfo.embedded?(resource) do
-        Map.put(acc, key, paired)
-      else
-        _unpaired -> acc
-      end
+      acc |> pair_list(name, submitted) |> pair_record(name, submitted)
     end)
   end
 
   defp pair_entries_by_key(entity, _attrs), do: entity
+
+  @spec pair_list(struct(), term(), term()) :: struct()
+  defp pair_list(entity, name, submitted) do
+    with {:ok, key} <- nested_list_key(entity, name),
+         [%resource{} | _rest] = stored <- Map.get(entity, key),
+         true <- ResourceInfo.resource?(resource),
+         [_one | _more] = primary_key <- ResourceInfo.primary_key(resource),
+         {:ok, paired} <- pair_entries(stored, submitted_entries(submitted), primary_key),
+         true <- paired != [] or ResourceInfo.embedded?(resource) do
+      Map.put(
+        entity,
+        key,
+        paired
+        |> Enum.zip(submitted_entries(submitted))
+        |> Enum.map(fn {stored, entry} -> pair_entries_by_key(stored, entry) end)
+      )
+    else
+      _unpaired -> entity
+    end
+  end
+
+  @spec pair_record(struct(), term(), term()) :: struct()
+  defp pair_record(entity, name, submitted) do
+    with true <- is_non_struct_map(submitted),
+         {:ok, key} <- nested_record_key(entity, name),
+         %resource{} = record <- Map.get(entity, key),
+         true <- ResourceInfo.resource?(resource) do
+      Map.put(entity, key, pair_entries_by_key(record, submitted))
+    else
+      _single -> entity
+    end
+  end
 
   # The name comes from the client: it is compared as text with the record's own keys.
   @spec nested_list_key(struct(), term()) :: {:ok, atom()} | :error
@@ -359,6 +383,17 @@ defmodule Aurora.Uix.Integration.Ash.Crud do
       entity
       |> Map.keys()
       |> Enum.find(&(to_string(&1) == to_string(name) and is_list(Map.get(entity, &1))))
+
+    if key, do: {:ok, key}, else: :error
+  end
+
+  # The name comes from the client and is compared as text with the record's keys.
+  @spec nested_record_key(struct(), term()) :: {:ok, atom()} | :error
+  defp nested_record_key(entity, name) do
+    key =
+      entity
+      |> Map.keys()
+      |> Enum.find(&(to_string(&1) == to_string(name) and is_struct(Map.get(entity, &1))))
 
     if key, do: {:ok, key}, else: :error
   end
