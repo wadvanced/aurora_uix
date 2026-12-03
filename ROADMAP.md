@@ -4,12 +4,19 @@ This roadmap groups planned work into milestones, one per minor version, followe
 scheduled yet. It is not a commitment to dates: priorities follow community feedback, adoption and
 real-world use cases.
 
-## Current Status: v0.2.1
+## Current Status: v0.2.2
 
+
+Aurora UIX v0.2.2 requires Ash 3.39.0 or later, which fixes Ash policy checks that let a resource read,
+update or destroy records its policy forbids, and updates dependencies.
+
+**Recent Changes (v0.2.2)**:
+- Minimum Ash version raised to 3.39.0 for the Ash policy security fixes
+- Updated dependencies
 
 Aurora UIX v0.2.1 lets the index, form and show UIs be embedded as components in any LiveView, adds action icons and a card layout for the index list, refreshes the look of every theme and fixes a set of form, index and Ash backend bugs. It has twelve breaking changes, six of which stop compilation; see the What's New guide.
 
-**Recent Changes (v0.2.1)**:
+**Changes in v0.2.1**:
 - `IndexComponent`, `FormComponent` and `ShowComponent` for reusable components
 - Action icons on default actions
 - Card layout for the index list, with a header menu, tap-to-show and an icon sort menu
