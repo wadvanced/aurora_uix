@@ -73,8 +73,8 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToOne do
       <.inputs_for :let={child_form} field={@auix.form[@field.key]}>
         <Renderer.render_inner_elements auix={
           @auix
-          |> Map.merge(%{form: child_form, fields_to_reject: [@field.data.related_key]})
           |> BasicHelpers.put_embed_step(@field, nil)
+          |> Map.merge(%{form: child_form, fields_to_reject: [@field.data.related_key]})
         } />
       </.inputs_for>
     </div>

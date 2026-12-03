@@ -249,13 +249,19 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
 
   def handle_event("validate", params, %{assigns: %{auix: auix, field: field}} = socket) do
     params = cast_params(params, auix)
+    path = Map.get(auix, :embed_path, [])
 
     change_opts = backend_socket_opts(socket, auix.change_function)
 
     errors =
       auix.change_function
-      |> apply_change_function(auix.entity, field.key, %{field.key => [params]}, change_opts)
-      |> get_in([Access.key(:changes), field.key])
+      |> apply_change_function(
+        auix.entity,
+        field.key,
+        path_params(Map.get(auix, :root_form) || auix.form, path, field.key, [params], auix),
+        change_opts
+      )
+      |> changes_at(path, field.key)
       |> Kernel.||(%{})
       |> Enum.filter(&(&1.action == :insert))
       |> List.first(%{})
@@ -284,19 +290,11 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
         %{assigns: %{auix: %{new_entry_form: %{errors: []}} = auix, field: field}} =
           socket
       ) do
-    changes =
-      add_embed_entry_changes(auix, field.key, params)
-
-    change_opts = backend_socket_opts(socket, auix.change_function)
-
-    form =
-      auix.change_function
-      |> apply_change_function(auix.entity, auix.module, %{field.key => changes}, change_opts)
-      |> to_form()
+    changes = add_embed_entry_changes(auix, field, params)
 
     {:noreply,
      socket
-     |> assign_auix(:form, form)
+     |> apply_entries(changes)
      |> assign_new_embeds_many_form()
      |> put_flash(:info, dt("Entry added successfully"))}
   end
@@ -313,19 +311,12 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
       when is_integer(entry_index) do
     changes =
       auix.form
-      |> get_entries(field.key)
+      |> get_entries(field, auix)
       |> List.delete_at(entry_index)
-
-    change_opts = backend_socket_opts(socket, auix.change_function)
-
-    form =
-      auix.change_function
-      |> apply_change_function(auix.entity, auix.module, %{field.key => changes}, change_opts)
-      |> to_form()
 
     {:noreply,
      socket
-     |> assign_auix(:form, form)
+     |> apply_entries(changes)
      |> assign_new_embeds_many_form()
      |> put_flash(:info, dt("Entry removed successfully"))}
   end
@@ -351,7 +342,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
           <div class="auix-embeds-many-entry--badge">
             <span class="auix-embeds-many-entry--badge-text">{embed_form.index + 1}</span>
           </div>
-          <Renderer.render_inner_elements auix={@auix |> Map.put(:form, embed_form) |> put_embed_step(@field, embed_form.index)} />
+          <Renderer.render_inner_elements auix={@auix |> put_embed_step(@field, embed_form.index) |> Map.put(:form, embed_form)} />
           <div class="auix-embeds-many-existing-container">
             <div class="auix-embeds-many-existing-actions" name="auix-embeds_many-existing_actions">
               <%= for %{function_component: action} <- @auix.embeds_many_existing_actions do %>
@@ -442,11 +433,11 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
     |> then(&assign_auix(socket, :new_entry_form, &1))
   end
 
-  @spec get_entries(map(), atom()) :: list()
-  defp get_entries(form, field_key) do
+  @spec get_entries(map(), map(), map()) :: list()
+  defp get_entries(form, field, auix) do
     form
-    |> current_entries(field_key)
-    |> Enum.map(&(&1 |> extract_changes() |> convert_to_map()))
+    |> current_entries(field.key)
+    |> Enum.map(&entry_params(&1, field.data.resource, auix))
     |> Enum.reject(&is_nil/1)
   end
 
@@ -497,17 +488,196 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   defp extract_changes(%{params: params}), do: params
   defp extract_changes(entry), do: entry
 
-  @spec convert_to_map(map() | nil) :: map() | nil
-  defp convert_to_map(entry) when is_non_struct_map(entry), do: entry
-  defp convert_to_map(entry) when is_struct(entry), do: Map.from_struct(entry)
-  defp convert_to_map(nil), do: nil
+  # The params of one entry: what the client submitted for it, or the values of a stored entry
+  # that wasn't edited.
+  @spec entry_params(term(), atom(), map()) :: map() | nil
+  defp entry_params(entry, resource, auix) do
+    case extract_changes(entry) do
+      struct when is_struct(struct) -> struct_params(struct, resource, auix)
+      map when is_map(map) -> Map.new(map, fn {key, value} -> {to_string(key), value} end)
+      nil -> nil
+    end
+  end
 
-  @spec add_embed_entry_changes(map(), atom(), map()) :: list()
-  defp add_embed_entry_changes(%{form: form} = auix, field_key, params) do
+  # A stored entry as params, nested entries included: a backend takes params, never a struct. A
+  # field left out keeps its stored value: the backend updates the entry it matches by primary
+  # key.
+  @spec struct_params(struct(), atom(), map()) :: map()
+  defp struct_params(struct, resource, auix) do
+    auix
+    |> get_resource(resource, [:resource_config, :fields])
+    |> Enum.flat_map(&field_params(struct, &1, auix))
+    |> Map.new()
+  end
+
+  @spec field_params(struct(), {atom(), map()}, map()) :: [{binary(), term()}]
+  defp field_params(_struct, {_key, %{type: type}}, _auix)
+       when type in [
+              :one_to_many_association,
+              :many_to_one_association,
+              :one_to_one_association,
+              :many_to_many_association
+            ],
+       do: []
+
+  defp field_params(struct, {_key, %{key: key, type: :embeds_one, data: data}}, auix) do
+    case Map.get(struct, key) do
+      value when is_struct(value) ->
+        [{Atom.to_string(key), struct_params(value, data.resource, auix)}]
+
+      _value ->
+        []
+    end
+  end
+
+  defp field_params(struct, {_key, %{key: key, type: :embeds_many, data: data}}, auix) do
+    case Map.get(struct, key) do
+      values when is_list(values) ->
+        [{Atom.to_string(key), Enum.map(values, &struct_params(&1, data.resource, auix))}]
+
+      _value ->
+        []
+    end
+  end
+
+  defp field_params(struct, {_key, %{key: key}}, _auix) do
+    case Map.fetch(struct, key) do
+      {:ok, %module{}} when module not in [Date, Time, NaiveDateTime, DateTime, Decimal] -> []
+      {:ok, value} -> [{Atom.to_string(key), value}]
+      :error -> []
+    end
+  end
+
+  # Applies the entries of the list to the record, as params built from the form of the record
+  # down the embed path, and gives the component its nested form.
+  @spec apply_entries(Socket.t(), list()) :: Socket.t()
+  defp apply_entries(socket, entries) do
+    %{auix: auix, field: field} = socket.assigns
+    path = Map.get(auix, :embed_path, [])
+    root_form = Map.get(auix, :root_form) || auix.form
+    change_opts = backend_socket_opts(socket, auix.change_function)
+
+    auix.change_function
+    |> apply_change_function(
+      auix.entity,
+      auix.module,
+      path_params(root_form, path, field.key, entries, auix),
+      change_opts
+    )
+    |> to_form()
+    |> then(&put_changed_form(socket, &1, path))
+  end
+
+  # The nested form keeps the id `inputs_for` gave it: the entry and remove-button ids derive
+  # from it, and the form built down the path carries none.
+  @spec put_changed_form(Socket.t(), Phoenix.HTML.Form.t(), list()) :: Socket.t()
+  defp put_changed_form(socket, form, []), do: assign_auix(socket, :form, form)
+
+  defp put_changed_form(socket, form, path) do
+    socket
+    |> assign_auix(:root_form, form)
+    |> assign_auix(:form, %{form_at_path(form, path) | id: socket.assigns.auix.form.id})
+  end
+
+  # The params of the record that change the list under `key` at the end of `path`: each step
+  # keeps the primary key of the record it nests, or the params of every entry of its list.
+  @spec path_params(Phoenix.HTML.Form.t(), [map()], atom(), list(), map()) :: map()
+  defp path_params(_form, [], key, entries, _auix), do: %{Atom.to_string(key) => entries}
+
+  defp path_params(
+         form,
+         [%{key: step_key, index: nil, resource: resource} | rest],
+         key,
+         entries,
+         auix
+       ) do
+    nested = form |> nested_forms(step_key) |> List.first()
+
+    %{
+      Atom.to_string(step_key) =>
+        nested
+        |> record_key_params(resource, auix)
+        |> Map.merge(path_params(nested, rest, key, entries, auix))
+    }
+  end
+
+  defp path_params(
+         form,
+         [%{key: step_key, index: index, resource: resource} | rest],
+         key,
+         entries,
+         auix
+       ) do
+    nested = form |> nested_forms(step_key) |> Enum.at(index)
+
+    step_entries =
+      form
+      |> current_entries(step_key)
+      |> Enum.map(&entry_params(&1, resource, auix))
+
+    %{
+      Atom.to_string(step_key) =>
+        List.update_at(
+          step_entries,
+          index,
+          &Map.merge(&1, path_params(nested, rest, key, entries, auix))
+        )
+    }
+  end
+
+  # The call `Phoenix.Component.inputs_for/1` makes for the nested forms of a field.
+  @spec nested_forms(Phoenix.HTML.Form.t(), atom()) :: [Phoenix.HTML.Form.t()]
+  defp nested_forms(form, key), do: form.impl.to_form(form.source, form, key, [])
+
+  @spec form_at_path(Phoenix.HTML.Form.t(), [map()]) :: Phoenix.HTML.Form.t()
+  defp form_at_path(form, path) do
+    Enum.reduce(path, form, fn %{key: key, index: index}, acc ->
+      acc |> nested_forms(key) |> Enum.at(index || 0)
+    end)
+  end
+
+  # The primary key of the record a single nested form edits, which a backend matches the record
+  # by. A new record has none.
+  @spec record_key_params(Phoenix.HTML.Form.t() | nil, atom(), map()) :: map()
+  defp record_key_params(nil, _resource, _auix), do: %{}
+  defp record_key_params(%{data: nil}, _resource, _auix), do: %{}
+
+  defp record_key_params(%{data: data}, resource, auix) do
+    auix
+    |> get_resource(resource, [:parsed_opts, :primary_key])
+    |> primary_key_list()
+    |> Enum.map(&{Atom.to_string(&1), Map.get(data, &1)})
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  @spec primary_key_list(term()) :: [atom()]
+  defp primary_key_list(keys) when is_list(keys), do: keys
+  defp primary_key_list(_keys), do: []
+
+  # The changes the change function made to the list under `key` at the end of `path`.
+  @spec changes_at(term(), [map()], atom()) :: term()
+  defp changes_at(source, path, key) do
+    path
+    |> Enum.concat([%{key: key, index: nil}])
+    |> Enum.reduce(source, &step_changes/2)
+  end
+
+  @spec step_changes(map(), term()) :: term()
+  defp step_changes(%{key: key, index: nil}, %{changes: %{} = changes}), do: Map.get(changes, key)
+
+  defp step_changes(%{key: key, index: index}, %{changes: %{} = changes}) do
+    changes |> Map.get(key) |> then(&if(is_list(&1), do: Enum.at(&1, index)))
+  end
+
+  defp step_changes(_step, _source), do: nil
+
+  @spec add_embed_entry_changes(map(), map(), map()) :: list()
+  defp add_embed_entry_changes(%{form: form} = auix, field, params) do
     params = cast_params(params, auix)
 
     form
-    |> get_entries(field_key)
+    |> get_entries(field, auix)
     |> Enum.reverse()
     |> then(&[params | &1])
     |> Enum.reverse()

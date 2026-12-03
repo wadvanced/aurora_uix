@@ -609,7 +609,7 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
   test "a one-to-one child is created and updated with its parent", %{conn: conn} do
     each_backend(fn backend ->
-      [product | _rest] = create_sample_products_with_barcodes(2)
+      [product, second | _rest] = create_sample_products_with_barcodes(2)
       create_sample_products(1, :test)
 
       {:ok, view, _html} = live(conn, mirror_path(backend, "one-to-one", "products", "/new"))
@@ -750,6 +750,22 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       })
 
       assert has_element?(view, "#auix-product-form")
+
+      # Entries of an embeds-many inside the one-to-one child are removed and added in place.
+      [_dock, shelf] = Repo.get_by!(MirrorCtx.ProductBarcode, product_id: second.id).scans
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "one-to-one", "products", "/#{second.id}/edit"))
+
+      remove_embeds_entry(view, "product_product_barcode_0_scans", 0)
+      add_embeds_entry(view, "--product_barcode", %{"location" => "Gate"})
+      view |> form("#auix-product-form") |> render_submit()
+
+      assert [%{id: kept, location: "Shelf", note: "stored"}, %{location: "Gate", id: added}] =
+               Repo.get_by!(MirrorCtx.ProductBarcode, product_id: second.id).scans
+
+      assert kept == shelf.id
+      assert added != shelf.id
     end)
   end
 
@@ -1293,9 +1309,124 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
       assert has_element?(view, "#auix-product-form")
       assert has_element?(view, ".auix-flash--error")
       assert Repo.get!(MirrorCtx.Product, created.id).name == "Two embeds edited"
+
+      # Entries of an embeds-many inside an embed, and inside a list entry, are removed and added
+      # in place, and the save keeps the stored ones under their own keys.
+      [nested] = create_sample_products_with_nested_embeds(1)
+      nested_path = mirror_path(backend, "default-inline", "products", "/#{nested.id}/edit")
+      {:ok, view, _html} = live(conn, nested_path)
+
+      remove_embeds_entry(view, "product_packaging_0_inserts", 0)
+
+      assert has_element?(
+               view,
+               "input[name='product[packaging][inserts][0][name]'][value='Divider']"
+             )
+
+      add_embeds_entry(view, "--packaging", %{"name" => "Tray"})
+
+      assert has_element?(
+               view,
+               "input[name='product[packaging][inserts][1][name]'][value='Tray']"
+             )
+
+      remove_embeds_entry(view, "product_contacts_1_phones", 0)
+      add_embeds_entry(view, "--contacts-1", %{"number" => "555-09"})
+      [_first, second] = Enum.at(nested.contacts, 1).phones
+
+      assert has_element?(
+               view,
+               "details[name$='--contacts-1'] input[name='product[contacts][1][phones][0][number]'][value='#{second.number}']"
+             )
+
+      assert has_element?(
+               view,
+               "details[name$='--contacts-1'] input[name='product[contacts][1][phones][1][number]'][value='555-09']"
+             )
+
+      for {phone, j} <- Enum.with_index(Enum.at(nested.contacts, 0).phones),
+          do:
+            assert(
+              has_element?(
+                view,
+                "details[name$='--contacts-0'] input[name='product[contacts][0][phones][#{j}][number]'][value='#{phone.number}']"
+              )
+            )
+
+      view |> form("#auix-product-form") |> render_submit()
+
+      saved = Repo.get!(MirrorCtx.Product, nested.id)
+      [foam, divider] = nested.packaging.inserts
+
+      assert [%{id: kept, name: "Divider", note: "middle"}, %{name: "Tray", id: tray}] =
+               saved.packaging.inserts
+
+      assert kept == divider.id
+      assert tray not in [foam.id, divider.id]
+
+      assert [%{id: second_id, kind: "mobile"}, %{number: "555-09", id: added}] =
+               Enum.at(saved.contacts, 1).phones
+
+      assert second_id == second.id
+      assert added not in Enum.map(Enum.at(nested.contacts, 1).phones, & &1.id)
+
+      assert Enum.map(Enum.at(saved.contacts, 0).phones, &{&1.id, &1.kind}) ==
+               Enum.map(Enum.at(nested.contacts, 0).phones, &{&1.id, &1.kind})
+
+      # Removing every nested entry submits the field empty, and keeps the form id of the list.
+      {:ok, view, _html} = live(conn, nested_path)
+      remove_embeds_entry(view, "product_packaging_0_inserts", 0)
+      remove_embeds_entry(view, "product_packaging_0_inserts", 0)
+      assert has_element?(view, "input[type='hidden'][name='product[packaging][inserts]']")
+      view |> form("#auix-product-form") |> render_submit()
+      assert Repo.get!(MirrorCtx.Product, nested.id).packaging.inserts == []
+
+      # A value the entry layout does not place is kept when another entry is removed.
+      home = Enum.at(Repo.get!(MirrorCtx.Product, nested.id).contacts, 1)
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "embeds", "products", "/#{nested.id}/edit"))
+
+      remove_embeds_entry(view, "product_contacts", 0)
+      view |> form("#auix-product-form") |> render_submit()
+
+      assert [%{id: home_id, phones: phones}] = Repo.get!(MirrorCtx.Product, nested.id).contacts
+      assert home_id == home.id
+
+      assert Enum.map(phones, &{&1.id, &1.number, &1.kind}) ==
+               Enum.map(home.phones, &{&1.id, &1.number, &1.kind})
     end)
 
     check_removing_the_last_embeds_many_entry_then_changing_and_s(conn)
+  end
+
+  # Removes the entry at `index` of the embeds-many whose form field has the id `form_field_id`,
+  # confirming the removal.
+  @spec remove_embeds_entry(View.t(), binary(), non_neg_integer()) :: binary()
+  defp remove_embeds_entry(view, form_field_id, index) do
+    view |> element("#auix-remove-button-#{form_field_id}-#{index} button") |> render_click()
+
+    view
+    |> element(
+      "#auix-remove-button-#{form_field_id}-#{index} .auix-confirm-button--actions button:first-of-type"
+    )
+    |> render_click()
+  end
+
+  # Adds `entry` to the embeds-many whose details name ends in `suffix`, through its add modal,
+  # and closes the modal: two open add modals render the same flash id twice.
+  @spec add_embeds_entry(View.t(), binary(), map()) :: binary()
+  defp add_embeds_entry(view, suffix, entry) do
+    view
+    |> element(
+      "details[name$='#{suffix}'] div[name='auix-embeds_many-header_actions'] > button[phx-click='toggle-add-embeds']"
+    )
+    |> render_click()
+
+    target = with_target(view, ".auix-embeds-many-container:has(> details[name$='#{suffix}'])")
+    render_hook(target, "validate", entry)
+    render_hook(target, "add-embeds-many", entry)
+    render_click(target, "toggle-add-embeds", %{})
   end
 
   @spec add_transaction(Plug.Conn.t(), View.t(), binary(), map()) :: View.t()
@@ -1728,7 +1859,7 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
   @spec check_removing_the_last_embeds_many_entry_then_changing_and_s(Plug.Conn.t()) :: term()
   defp check_removing_the_last_embeds_many_entry_then_changing_and_s(conn) do
     each_backend(fn backend ->
-      [product] = create_sample_products_with_embeds(1)
+      [product] = create_sample_products_with_nested_embeds(1)
       path = mirror_path(backend, "embeds", "products", "/#{product.id}/edit")
       {:ok, view, _html} = live(conn, path)
 
