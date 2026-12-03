@@ -38,7 +38,7 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.OneToOne do
         end
 
         edit_layout :product_barcode do
-          stacked([:code, :symbology, :registered_at, :product_id])
+          stacked([:code, :symbology, :registered_at, :product_id, :scans])
         end
 
         show_layout :product do

@@ -687,6 +687,69 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
       updated = Repo.get_by!(MirrorCtx.ProductBarcode, product_id: product.id)
       assert updated.code == "9781234567897"
+
+      %{id: barcode_id, scans: [s1, s2]} = updated
+      {:ok, view, _html} = live(conn, edit_path)
+      form_target = "#auix-product-edit-modal [data-phx-component]:has(> #auix-product-form)"
+
+      view
+      |> with_target(form_target)
+      |> render_change("validate", %{
+        "product" => %{
+          "product_barcode" => %{
+            "id" => barcode_id,
+            "scans" => %{
+              "0" => %{"id" => s2.id, "location" => "Shelf"},
+              "1" => %{"location" => "Gate"}
+            }
+          }
+        }
+      })
+
+      assert has_element?(
+               view,
+               "input[name='product[product_barcode][scans][0][id]'][value='#{s2.id}']"
+             )
+
+      refute has_element?(
+               view,
+               "input[name='product[product_barcode][scans][0][id]'][value='#{s1.id}']"
+             )
+
+      assert has_element?(
+               view,
+               "input[name='product[product_barcode][scans][0][note]'][value='stored']"
+             )
+
+      for id <- [s1.id, s2.id] do
+        refute has_element?(
+                 view,
+                 "input[name='product[product_barcode][scans][1][id]'][value='#{id}']"
+               )
+      end
+
+      view |> form("#auix-product-form") |> render_submit()
+
+      assert [%{id: kept, location: "Shelf", note: "stored"}, %{id: added, location: "Gate"}] =
+               Repo.get_by!(MirrorCtx.ProductBarcode, product_id: product.id).scans
+
+      assert kept == s2.id
+      assert added not in [s1.id, s2.id]
+
+      {:ok, view, _html} = live(conn, edit_path)
+
+      view
+      |> with_target(form_target)
+      |> render_change("validate", %{
+        "product" => %{
+          "product_barcode" => %{
+            "id" => barcode_id,
+            "scans" => %{"0" => %{"id" => Ecto.UUID.generate(), "location" => "Ghost"}}
+          }
+        }
+      })
+
+      assert has_element?(view, "#auix-product-form")
     end)
   end
 
