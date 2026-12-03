@@ -784,7 +784,9 @@ defmodule Aurora.Uix.Test.Cases.GenerationTest do
                resources: [
                  :product,
                  :product__contacts,
+                 :product__contacts__phones,
                  :product__packaging,
+                 :product__packaging__inserts,
                  :product_transaction
                ],
                layouts: [],

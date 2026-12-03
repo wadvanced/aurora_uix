@@ -23,6 +23,7 @@ defmodule Aurora.Uix.Test.MirrorAsh.ProductBarcode do
       public?: true
 
     attribute :registered_at, :date, public?: true
+    attribute :scans, {:array, Aurora.Uix.Test.MirrorAsh.BarcodeScan}, public?: true
 
     create_timestamp :inserted_at
     update_timestamp :updated_at
@@ -33,7 +34,7 @@ defmodule Aurora.Uix.Test.MirrorAsh.ProductBarcode do
   end
 
   actions do
-    default_accept [:code, :symbology, :registered_at, :product_id]
+    default_accept [:code, :symbology, :registered_at, :product_id, :scans]
     defaults [:read, :destroy, :create, :update]
   end
 

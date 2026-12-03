@@ -96,11 +96,21 @@ defmodule Aurora.Uix.Test.MirrorCtx.Product do
       field(:material, Ecto.Enum, values: [:box, :bag, :crate])
       field(:fragile, :boolean)
       field(:notes, :string)
+
+      embeds_many :inserts, Insert, on_replace: :delete do
+        field(:name, :string)
+        field(:note, :string)
+      end
     end
 
     embeds_many :contacts, Contact, on_replace: :delete do
       field(:email, :string)
       field(:name, :string)
+
+      embeds_many :phones, Phone, on_replace: :delete do
+        field(:number, :string)
+        field(:kind, :string)
+      end
     end
 
     has_many(:product_transactions, ProductTransaction)
@@ -193,7 +203,9 @@ defmodule Aurora.Uix.Test.MirrorCtx.Product do
   """
   @spec packaging_changeset(Ecto.Schema.t(), map()) :: Ecto.Changeset.t()
   def packaging_changeset(packaging, attrs) do
-    cast(packaging, attrs, [:material, :fragile, :notes])
+    packaging
+    |> cast(attrs, [:material, :fragile, :notes])
+    |> cast_embed(:inserts, with: &insert_changeset/2)
   end
 
   @doc """
@@ -212,6 +224,41 @@ defmodule Aurora.Uix.Test.MirrorCtx.Product do
     |> cast(attrs, [:email, :name])
     |> validate_required([:email])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "must be a valid email address")
+    |> cast_embed(:phones, with: &phone_changeset/2)
+  end
+
+  @doc """
+  Builds a changeset for an embedded packaging insert.
+
+  ## Parameters
+  - `insert` (Ecto.Schema.t()) - The insert struct.
+  - `attrs` (map()) - Attributes to update.
+
+  ## Returns
+  Ecto.Changeset.t() - The changeset for the insert.
+  """
+  @spec insert_changeset(Ecto.Schema.t(), map()) :: Ecto.Changeset.t()
+  def insert_changeset(insert, attrs) do
+    insert
+    |> cast(attrs, [:name, :note])
+    |> validate_required([:name])
+  end
+
+  @doc """
+  Builds a changeset for an embedded contact phone.
+
+  ## Parameters
+  - `phone` (Ecto.Schema.t()) - The phone struct.
+  - `attrs` (map()) - Attributes to update.
+
+  ## Returns
+  Ecto.Changeset.t() - The changeset for the phone.
+  """
+  @spec phone_changeset(Ecto.Schema.t(), map()) :: Ecto.Changeset.t()
+  def phone_changeset(phone, attrs) do
+    phone
+    |> cast(attrs, [:number, :kind])
+    |> validate_required([:number])
   end
 
   # The multi-value select renders an empty-value sentinel so that de-selecting every label still

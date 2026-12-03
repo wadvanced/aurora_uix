@@ -204,13 +204,13 @@ The `embeds` and `embeds-expanded` tests target `.auix-embeds-many-container` an
    (`signature/1` sorts the keys).
 
 ##### Acceptance criteria
-- [ ] AC-1: table and columns exist exactly as prescribed (mechanical — no red test; verified by
+- [x] AC-1: table and columns exist exactly as prescribed (mechanical — no red test; verified by
       `MIX_ENV=test mix ecto.migrate` followed by
       `MIX_ENV=test mix run -e 'IO.inspect(Aurora.Uix.Repo.query!("SELECT data_type FROM information_schema.columns WHERE table_schema = $$mirror$$ AND table_name = $$product_barcodes$$ AND column_name = $$scans$$").rows)'`
       printing `[["ARRAY"]]`)
-- [ ] AC-2: `mix compile --warnings-as-errors` clean; `mix test` green. No Ash snapshot is owed: `MirrorAsh.ProductBarcode` has `migrate?(false)` (mechanical — no red test; verified by
+- [x] AC-2: `mix compile --warnings-as-errors` clean; `mix test` green. No Ash snapshot is owed: `MirrorAsh.ProductBarcode` has `migrate?(false)` (mechanical — no red test; verified by
       `git diff --name-only origin/main...HEAD` listing the migration and no `priv/resource_snapshots/` file)
-- [ ] AC-3: a product seeded by `create_sample_products_with_nested_embeds/1` reads its inserts and phones, with their ids, on both backends (mechanical — no red test; verified by
+- [x] AC-3: a product seeded by `create_sample_products_with_nested_embeds/1` reads its inserts and phones, with their ids, on both backends (mechanical — no red test; verified by
       `MIX_ENV=test mix run -e '[p] = Aurora.Uix.Test.Mirror.Seeds.create_sample_products_with_nested_embeds(1); a = Ash.get!(Aurora.Uix.Test.MirrorAsh.Product, p.id); IO.inspect({Enum.map(p.packaging.inserts, & &1.id) == Enum.map(a.packaging.inserts, & &1.id), Enum.map(hd(p.contacts).phones, & &1.number), Enum.map(hd(a.contacts).phones, & &1.number)}); Aurora.Uix.Test.Mirror.Seeds.delete_all_mirror_data()'`
       printing `{true, ["555-011", "555-021"], ["555-011", "555-021"]}`)
 

@@ -77,6 +77,10 @@ defmodule Aurora.UixWeb.Test.Mirror.Variants.EmbedsExpanded do
         edit_layout :product__contacts do
           inline([:email, {:name, [readonly: true]}])
         end
+
+        show_layout :product__contacts do
+          inline([:email, :name])
+        end
       end
     end
   end

@@ -168,7 +168,7 @@ defmodule Aurora.Uix.Test.Mirror.Seeds do
   end
 
   @doc """
-  Creates sample products, each with its single barcode.
+  Creates sample products, each with its single barcode, which holds two scans.
 
   Goes through `MirrorCtx.create_product/1` so the nested child is built by the host's
   `cast_assoc`.
@@ -191,7 +191,8 @@ defmodule Aurora.Uix.Test.Mirror.Seeds do
           product_barcode: %{
             code: "400638133#{String.pad_leading(to_string(index), 4, "0")}",
             symbology: "EAN-13",
-            registered_at: Date.add(~D[2026-01-01], index)
+            registered_at: Date.add(~D[2026-01-01], index),
+            scans: [%{location: "Dock", note: "inbound"}, %{location: "Shelf", note: "stored"}]
           }
         })
 
@@ -221,6 +222,54 @@ defmodule Aurora.Uix.Test.Mirror.Seeds do
         contacts: [
           %{email: "work#{index}@test.com", name: "Work"},
           %{email: "home#{index}@test.com", name: "Home"}
+        ]
+      })
+      |> Repo.insert!()
+    end)
+  end
+
+  @doc """
+  Creates sample products, each with a packaging holding two inserts and two contacts holding
+  two phones each.
+
+  ## Parameters
+  - `count` (integer()) - Number of products to create.
+
+  ## Returns
+  list(Product.t()) - The created products.
+  """
+  @spec create_sample_products_with_nested_embeds(integer()) :: [Product.t()]
+  def create_sample_products_with_nested_embeds(count) do
+    Enum.map(1..count, fn index ->
+      %Product{}
+      |> Product.changeset(%{
+        reference: "item_nested-#{index}",
+        name: "Item nested-#{index}",
+        status: "in_stock",
+        quantity_initial: index,
+        packaging: %{
+          material: :box,
+          fragile: true,
+          notes: "note #{index}",
+          inserts: [%{name: "Foam", note: "base"}, %{name: "Divider", note: "middle"}]
+        },
+        contacts: [
+          %{
+            email: "work#{index}@test.com",
+            name: "Work",
+            phones: [
+              %{number: "555-01#{index}", kind: "desk"},
+              %{number: "555-02#{index}", kind: "mobile"}
+            ]
+          },
+          %{
+            email: "home#{index}@test.com",
+            name: "Home",
+            phones: [
+              %{number: "555-03#{index}", kind: "desk"},
+              %{number: "555-04#{index}", kind: "mobile"}
+            ]
+          }
         ]
       })
       |> Repo.insert!()

@@ -13,6 +13,11 @@ defmodule Aurora.Uix.Test.MirrorCtx.ProductBarcode do
     field(:symbology, :string, default: "EAN-13")
     field(:registered_at, :date)
 
+    embeds_many :scans, Scan, on_replace: :delete do
+      field(:location, :string)
+      field(:note, :string)
+    end
+
     belongs_to(:product, Aurora.Uix.Test.MirrorCtx.Product)
 
     timestamps()
@@ -23,6 +28,7 @@ defmodule Aurora.Uix.Test.MirrorCtx.ProductBarcode do
           code: binary() | nil,
           symbology: binary() | nil,
           registered_at: Date.t() | nil,
+          scans: [map()],
           product_id: Ecto.UUID.t() | nil,
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
@@ -52,5 +58,23 @@ defmodule Aurora.Uix.Test.MirrorCtx.ProductBarcode do
     |> validate_length(:symbology, max: 20)
     |> unique_constraint(:code)
     |> unique_constraint(:product_id)
+    |> cast_embed(:scans, with: &scan_changeset/2)
+  end
+
+  @doc """
+  Builds a changeset for an embedded barcode scan.
+
+  ## Parameters
+  - `scan` (Ecto.Schema.t()) - The scan struct.
+  - `attrs` (map()) - Attributes to update.
+
+  ## Returns
+  Ecto.Changeset.t() - The changeset for the scan.
+  """
+  @spec scan_changeset(Ecto.Schema.t(), map()) :: Ecto.Changeset.t()
+  def scan_changeset(scan, attrs) do
+    scan
+    |> cast(attrs, [:location, :note])
+    |> validate_required([:location])
   end
 end
