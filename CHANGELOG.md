@@ -18,6 +18,7 @@
 
 - **Wrapped titles overlapping**: `--auix-line-height-title` is now unitless (`1.4`) and scales with the title font.
 - **Controls overflowing index cards**: inputs, selects and textareas stay within their container.
+- **Nested embeds-many entries**: an embeds-many inside an embeds-one, inside an embeds-many entry or inside a one-to-one form adds and removes its entries in place, keeps the ids and values of the entries it leaves, and opens with any number of outer entries.
 
 ## [0.2.1] - 2026-12-02
 

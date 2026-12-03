@@ -60,14 +60,14 @@ Depends on: none
    ````
 
 ##### Acceptance criteria
-- [ ] AC-1: the CHANGELOG entry sits under the current unreleased version and carries no
+- [x] AC-1: the CHANGELOG entry sits under the current unreleased version and carries no
       issue-link suffix (mechanical — no red test; verified by
       `git diff origin/main...HEAD -- CHANGELOG.md | grep -E '^\+.*\[#[0-9]+\]'` returning nothing)
-- [ ] AC-2: no file outside the documentation set modified, apart from this issue's spec file
+- [x] AC-2: no file outside the documentation set modified, apart from this issue's spec file
       (its AC ticks) (mechanical — no red test; verified by
       `git diff --name-only origin/main...HEAD` listing only `CHANGELOG.md`, `README.md`,
       `CONTRIBUTING.md`, `ROADMAP.md`, `guides/**/*.md` and `specs/issue-744-enriched-spec.md`)
-- [ ] AC-3: `guides/core/resource_metadata.md § Embedded Resources` reads as prescribed (mechanical — no red test;
+- [x] AC-3: `guides/core/resource_metadata.md § Embedded Resources` reads as prescribed (mechanical — no red test;
       verified by `grep -n "of a resource the module declares, named" guides/core/resource_metadata.md` and
       `grep -n "auix_resource_metadata :post__comment__likes, schema: Post.Comment.Like" guides/core/resource_metadata.md`
       each returning one line)
