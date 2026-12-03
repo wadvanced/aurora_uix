@@ -1,5 +1,19 @@
 # Changelog for Aurora UIX
 
+## [0.2.2]
+
+### Security
+
+- **Ash policy advisories**: the minimum Ash version is now 3.39.0, which fixes policy checks that let a
+  host's Ash resources read, update or destroy records the policy forbids (CVE-2026-126333,
+  CVE-2026-135701, CVE-2026-137159).
+
+### Changed
+
+- **Updated Dependencies**
+  - ash: 3.38.1 -> 3.39.0
+  - image: 0.74.0 -> 0.75.0
+
 ## [0.2.1] - 2026-12-02
 
 **Reusable components, index cards and a refreshed look**
