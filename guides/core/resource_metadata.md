@@ -607,7 +607,7 @@ Field options of the embedded records come from their own resource; see
 
 An embedded field (`embeds_one`, `embeds_many`, an Ash attribute whose type is an embedded
 resource) is rendered with a resource that describes the embedded schema. The library creates one
-for every embedded field, named `<parent>__<field>`:
+for every embedded field of a resource the module declares, named `<parent>__<field>`:
 
 - Parent resource: `:post`
 - Resource created for its `comment` field: `:post__comment`
@@ -632,6 +632,15 @@ auix_resource_metadata :hr_contact, ash_resource: Contact
 
 Without `resource:` an embedded field uses the resource named `<parent>__<field>`: the one the
 module declares under that name, else the one the library creates.
+
+The library creates no resource for an embed inside an embed whose resource it created. Declare
+that resource under the name `<parent>__<field>__<nested field>`, on the nested schema. The inline
+schema of an Ecto embed nested in another inline embed is a module inside the outer one's, such as
+`Post.Comment.Like`:
+
+```elixir
+auix_resource_metadata :post__comment__likes, schema: Post.Comment.Like
+```
 
 The backend decides whether a schema is embedded-only: an Ash resource with
 `data_layer: :embedded`, and an Ecto schema without a table (`embedded_schema`, and the inline
