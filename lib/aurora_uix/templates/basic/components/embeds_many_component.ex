@@ -45,9 +45,11 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
       assign_auix: 3,
       assign_auix_new: 3,
       backend_socket_opts: 2,
+      embed_dom_suffix: 1,
       get_layout: 3,
       get_resource: 3,
-      maybe_assign_actor: 2
+      maybe_assign_actor: 2,
+      put_embed_step: 3
     ]
 
   alias Aurora.Uix.Templates.Basic.Actions.EmbedsMany, as: EmbedsManyActions
@@ -89,6 +91,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
      socket
      |> assign(:auix, assigns.auix)
      |> assign(:field, assigns.field)
+     |> assign(:dom_id, assigns.field.html_id <> embed_dom_suffix(assigns.auix))
      |> assign_new(:details_opened, fn ->
        assigns.auix |> Map.get(:embeds_expanded, %{}) |> Map.get(key, false)
      end)
@@ -132,7 +135,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   def render(assigns) do
     ~H"""
       <div class="auix-embeds-many-container">
-        <details name={"auix-details-#{@field.html_id}"} class="auix-embeds-many-details" open={@details_opened}>
+        <details name={"auix-details-#{@dom_id}"} class="auix-embeds-many-details" open={@details_opened}>
           <summary class="auix-embeds-many-summary" phx-click="toggle-details-state" phx-target={@myself}>
               <div class="auix-embeds-many-summary-content">
                 <span>{dt(@field.label)}</span>
@@ -151,10 +154,10 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
                 </div>
               </div>
             </.header>
-            <.embedded_entries auix={@auix} field={@field} target={@myself}/>
+            <.embedded_entries auix={@auix} field={@field} target={@myself} dom_id={@dom_id}/>
             <div :if={@auix.enable_add_embeds} >
-              <.portal id={"auix-embeds-many-add-#{@field.html_id}-#{@auix.layout_type}-wrapper"} target="#portal-target">
-                <.modal id={"auix-embeds-many-add-#{@field.html_id}-#{@auix.layout_type}-modal"} 
+              <.portal id={"auix-embeds-many-add-#{@dom_id}-#{@auix.layout_type}-wrapper"} target="#portal-target">
+                <.modal id={"auix-embeds-many-add-#{@dom_id}-#{@auix.layout_type}-modal"} 
                           show={@auix.enable_add_embeds}
                           on_cancel={JS.push("toggle-add-embeds", target: @myself)}>
                   <.header>
@@ -162,7 +165,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
                   </.header>
                   <.simple_form
                     for={@auix.new_entry_form}
-                    id={"auix-embeds-many-#{@field.html_id}-#{@auix.layout_type}-add-form"}
+                    id={"auix-embeds-many-#{@dom_id}-#{@auix.layout_type}-add-form"}
                     phx-target={@myself}
                     phx-change={JS.push("validate", target: @myself)}
                     phx-submit="add-embeds-many"
@@ -174,7 +177,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
                     <div class="auix-embeds-many-new-entry-container">
                       <div class="auix-embeds-many-new-entry-actions" name="auix-embeds_many-new_entry_actions">
                         <%= for %{function_component: action} <- @auix.embeds_many_new_entry_actions do %>
-                          {action.(%{auix: @auix, field: @field, target: @myself, form_id: "auix-embeds-many-#{@field.html_id}-#{@auix.layout_type}-add-form"})}
+                          {action.(%{auix: @auix, field: @field, target: @myself, form_id: "auix-embeds-many-#{@dom_id}-#{@auix.layout_type}-add-form"})}
                         <% end %>
                       </div>
                     </div>
@@ -336,18 +339,19 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
   attr(:auix, :map)
   attr(:field, :map)
   attr(:target, :string)
+  attr(:dom_id, :string)
   @spec embedded_entries(map()) :: Rendered.t()
   defp embedded_entries(%{auix: %{layout_type: :form}} = assigns) do
     ~H"""
     <%= if no_entries_submitted?(@auix.form, @field.key) do %>
-        <input type="hidden" id={"#{@field.html_id}-#{@auix.layout_type}"} name={@auix.form[@field.key].name} value={[]} />
+        <input type="hidden" id={"#{@dom_id}-#{@auix.layout_type}"} name={@auix.form[@field.key].name} value={[]} />
     <% else %>
       <.inputs_for :let={embed_form} field={@auix.form[@field.key]}>
         <div class="auix-embeds-many-entry-contents">
           <div class="auix-embeds-many-entry--badge">
             <span class="auix-embeds-many-entry--badge-text">{embed_form.index + 1}</span>
           </div>
-          <Renderer.render_inner_elements auix={Map.put(@auix, :form, embed_form)} />
+          <Renderer.render_inner_elements auix={@auix |> Map.put(:form, embed_form) |> put_embed_step(@field, embed_form.index)} />
           <div class="auix-embeds-many-existing-container">
             <div class="auix-embeds-many-existing-actions" name="auix-embeds_many-existing_actions">
               <%= for %{function_component: action} <- @auix.embeds_many_existing_actions do %>
@@ -373,7 +377,7 @@ defmodule Aurora.Uix.Templates.Basic.EmbedsManyComponent do
           <div class="auix-embeds-many-entry--badge">
             <span class="auix-embeds-many-entry--badge-text">{entry_index + 1}</span>
           </div>
-          <Renderer.render_inner_elements auix={Map.put(@auix, :entity, embed_entry)} />
+          <Renderer.render_inner_elements auix={@auix |> Map.put(:entity, embed_entry) |> put_embed_step(@field, entry_index)} />
           <div class="auix-embeds-many-existing-container">
             <div class="auix-embeds-many-existing-actions" name="auix-embeds_many-existing_actions">
               <%= for %{function_component: action} <- @auix.embeds_many_existing_actions do %>

@@ -72,7 +72,9 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToOne do
       </.header>
       <.inputs_for :let={child_form} field={@auix.form[@field.key]}>
         <Renderer.render_inner_elements auix={
-          Map.merge(@auix, %{form: child_form, fields_to_reject: [@field.data.related_key]})
+          @auix
+          |> Map.merge(%{form: child_form, fields_to_reject: [@field.data.related_key]})
+          |> BasicHelpers.put_embed_step(@field, nil)
         } />
       </.inputs_for>
     </div>
@@ -89,6 +91,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.OneToOne do
       |> assign_related_layout(field, :show)
       |> BasicHelpers.assign_auix(:entity, child)
       |> assign(:is_empty?, is_nil(child))
+      |> Map.update!(:auix, &BasicHelpers.put_embed_step(&1, field, nil))
 
     ~H"""
     <div id={"auix-one-to-one-#{@field.key}-#{@auix.layout_type}"} class="auix-one-to-one-container">
