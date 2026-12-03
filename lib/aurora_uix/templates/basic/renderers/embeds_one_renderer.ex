@@ -62,7 +62,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.EmbedsOneRenderer do
           </:subtitle>
         </.header>
         <.inputs_for :let={embed_form} field={@auix.form[@field.key]}>
-          <Renderer.render_inner_elements auix={@auix |> Map.put(:form, embed_form) |> BasicHelpers.put_embed_step(@field, nil)} />
+          <Renderer.render_inner_elements auix={@auix |> BasicHelpers.put_embed_step(@field, nil) |> Map.put(:form, embed_form)} />
         </.inputs_for>
       </div>
     """

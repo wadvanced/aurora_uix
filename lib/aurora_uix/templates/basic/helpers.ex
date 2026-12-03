@@ -602,12 +602,16 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
 
   ## Returns
   `map()` - `auix` with the step `%{key: key, index: index, resource: resource}` appended to
-  `:embed_path`.
+  `:embed_path`. The first step also records the form of the record in `:root_form`, so a caller
+  puts the step before it replaces `:form` with the nested form.
   """
   @spec put_embed_step(map(), map(), non_neg_integer() | nil) :: map()
   def put_embed_step(auix, field, index) do
     step = %{key: field.key, index: index, resource: field.data.resource}
-    Map.update(auix, :embed_path, [step], &Enum.concat(&1, [step]))
+
+    auix
+    |> Map.put_new(:root_form, Map.get(auix, :form))
+    |> Map.update(:embed_path, [step], &Enum.concat(&1, [step]))
   end
 
   @doc """
