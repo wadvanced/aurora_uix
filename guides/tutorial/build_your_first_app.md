@@ -370,7 +370,7 @@ def deps do
   [
     # ...your other deps...
     {:phoenix_live_view, "~> 1.2"},
-    {:aurora_uix, "~> 0.2.1"}
+    {:aurora_uix, "~> 0.2.2"}
   ]
 end
 ```

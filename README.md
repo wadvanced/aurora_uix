@@ -108,7 +108,7 @@ You need [Elixir](https://elixir-lang.org/install.html) 1.17+ and a
 ```elixir
 def deps do
   [
-    {:aurora_uix, "~> 0.2.1"}
+    {:aurora_uix, "~> 0.2.2"}
   ]
 end
 ```
