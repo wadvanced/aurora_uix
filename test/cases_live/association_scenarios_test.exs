@@ -1127,6 +1127,39 @@ defmodule Aurora.UixWeb.Test.AssociationScenariosTest do
 
         assert has_element?(view, ".auix-embeds-many-container details[open]")
       end
+
+      [nested] = create_sample_products_with_nested_embeds(1)
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "default", "products", "/#{nested.id}/edit"))
+
+      for {contact, i} <- Enum.with_index(nested.contacts),
+          {phone, j} <- Enum.with_index(contact.phones) do
+        assert has_element?(
+                 view,
+                 "details[name$='--contacts-#{i}'] input[name='product[contacts][#{i}][phones][#{j}][number]'][value='#{phone.number}']"
+               )
+      end
+
+      assert has_element?(
+               view,
+               "details[name$='--packaging'] input[name='product[packaging][inserts][0][name]'][value='Foam']"
+             )
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "default", "products", "/#{nested.id}/show"))
+
+      for {contact, i} <- Enum.with_index(nested.contacts), phone <- contact.phones do
+        assert has_element?(
+                 view,
+                 "details[name$='--contacts-#{i}'] input[name='number'][value='#{phone.number}']"
+               )
+      end
+
+      {:ok, view, _html} =
+        live(conn, mirror_path(backend, "default", "products", "/#{bare.id}/edit"))
+
+      refute has_element?(view, "details[name$='--contacts-0']")
     end)
   end
 

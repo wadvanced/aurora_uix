@@ -32,7 +32,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.EmbedsManyRenderer do
   def render(assigns) do
     ~H"""
     <.live_component
-      id={"#{@field.html_id}-#{@auix.layout_type}"}
+      id={"#{@field.html_id}#{BasicHelpers.embed_dom_suffix(@auix)}-#{@auix.layout_type}"}
       module={EmbedsManyComponent}
       {BasicHelpers.actor_assign_prop(@auix, @auix)}
       auix={@auix}

@@ -591,6 +591,47 @@ defmodule Aurora.Uix.Templates.Basic.Helpers do
   def target_opts(_auix, opts), do: opts
 
   @doc """
+  Appends one step to the path from the record to a nested form or entity, kept in
+  `auix.embed_path`.
+
+  ## Parameters
+  - `auix` (map()) - The `auix` assigns.
+  - `field` (map()) - The field that nests the form or entity; `data.resource` names its resource.
+  - `index` (non_neg_integer() | nil) - The entry position for an `embeds_many` entry, `nil` for a
+    single nested record (an embed, a one-to-one child).
+
+  ## Returns
+  `map()` - `auix` with the step `%{key: key, index: index, resource: resource}` appended to
+  `:embed_path`.
+  """
+  @spec put_embed_step(map(), map(), non_neg_integer() | nil) :: map()
+  def put_embed_step(auix, field, index) do
+    step = %{key: field.key, index: index, resource: field.data.resource}
+    Map.update(auix, :embed_path, [step], &Enum.concat(&1, [step]))
+  end
+
+  @doc """
+  Returns the DOM id suffix of the embed path in `auix`, which makes the ids of a nested
+  `embeds_many` unique per path.
+
+  ## Parameters
+  - `auix` (map()) - The `auix` assigns; `:embed_path` is absent or empty at the top level.
+
+  ## Returns
+  `binary()` - `"--<key>"` per single step and `"--<key>-<index>"` per entry step, or `""` for an
+  empty path. The double dash keeps the suffix distinct from an `html_id`.
+  """
+  @spec embed_dom_suffix(map()) :: binary()
+  def embed_dom_suffix(auix) do
+    auix
+    |> Map.get(:embed_path, [])
+    |> Enum.map_join(fn
+      %{key: key, index: nil} -> "--#{key}"
+      %{key: key, index: index} -> "--#{key}-#{index}"
+    end)
+  end
+
+  @doc """
   Returns a DOM id unique to a component instance, or to the module in a LiveView.
 
   ## Parameters
