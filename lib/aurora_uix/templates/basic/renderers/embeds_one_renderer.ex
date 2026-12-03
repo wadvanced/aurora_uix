@@ -62,7 +62,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.EmbedsOneRenderer do
           </:subtitle>
         </.header>
         <.inputs_for :let={embed_form} field={@auix.form[@field.key]}>
-          <Renderer.render_inner_elements auix={Map.put(@auix, :form, embed_form)} />     
+          <Renderer.render_inner_elements auix={@auix |> Map.put(:form, embed_form) |> BasicHelpers.put_embed_step(@field, nil)} />
         </.inputs_for>
       </div>
     """
@@ -70,7 +70,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.EmbedsOneRenderer do
 
   def render(
         %{
-          field: %{key: key, data: %{resource: embed_resource_name}},
+          field: %{key: key, data: %{resource: embed_resource_name}} = field,
           auix: %{entity: entity, layout_type: :show}
         } = assigns
       ) do
@@ -83,6 +83,7 @@ defmodule Aurora.Uix.Templates.Basic.Renderers.EmbedsOneRenderer do
       |> BasicHelpers.assign_auix(:resource_name, embed_resource_name)
       |> BasicHelpers.assign_auix(:entity, Map.get(entity || %{}, key))
       |> assign(:is_empty?, is_empty?)
+      |> Map.update!(:auix, &BasicHelpers.put_embed_step(&1, field, nil))
 
     ~H"""
       <div class="auix-embeds-one-container">
