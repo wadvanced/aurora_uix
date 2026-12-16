@@ -11,8 +11,13 @@
 ### Changed
 
 - **Updated Dependencies**
-  - ash: 3.38.1 -> 3.39.0
+  - ash: 3.38.1 -> 3.42.1
+  - bandit: 1.15.0 -> 1.16.0
+  - gettext: 1.0.2 -> 1.1.0
   - image: 0.74.0 -> 0.75.0
+  - phoenix: 1.8.17 -> 1.8.19
+  - phoenix_ecto: 4.7.0 -> 4.7.1
+  - phoenix_live_view: 1.2.15 -> 1.2.17
 
 ### Fixed
 
