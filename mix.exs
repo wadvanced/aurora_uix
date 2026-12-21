@@ -350,7 +350,7 @@ defmodule Aurora.Uix.MixProject do
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       {:doctor, "~> 0.23", only: :dev, runtime: false},
       {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false},
-      {:image, "~> 0.75", only: :test},
+      {:image, "~> 1.3", only: :test},
       {:lazy_html, ">= 0.0.0", only: :test},
       {:sourceror, "~> 1.13", only: [:dev, :test], runtime: false},
       {:wallaby, "~> 0.31", only: :test, runtime: false}
