@@ -12,12 +12,16 @@
 
 - **Updated Dependencies**
   - ash: 3.38.1 -> 3.42.1
+  - ash_phoenix: 2.3.26 -> 2.3.27
   - bandit: 1.15.0 -> 1.16.0
   - gettext: 1.0.2 -> 1.1.0
-  - image: 0.74.0 -> 0.75.0
+  - image: 0.74.0 -> 1.3.0
+  - lazy_html: 0.1.16 -> 0.1.17
   - phoenix: 1.8.17 -> 1.8.19
   - phoenix_ecto: 4.7.0 -> 4.7.1
-  - phoenix_live_view: 1.2.15 -> 1.2.17
+  - phoenix_live_view: 1.2.15 -> 1.2.18
+  - sobelow: 0.19.0 -> 0.20.0
+  - sourceror: 1.13.0 -> 1.13.1
 
 ### Fixed
 
